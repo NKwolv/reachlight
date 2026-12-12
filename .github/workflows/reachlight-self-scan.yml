@@ -1,0 +1,42 @@
+# Reachlight scans its own repository: SBOMs as artifacts, findings to code scanning, policy gate on P1.
+name: Reachlight self-scan
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 4 * * 1"
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Syntax check
+        run: python -m compileall -q sbomapp app.py reachlight.py benchmark.py
+      - name: Scan
+        run: |
+          python reachlight.py scan . --repo-url "${{ github.server_url }}/${{ github.repository }}" \
+            --sbom reachlight.cdx.json --spdx reachlight.spdx.json --sarif reachlight.sarif
+      - name: Upload SARIF to code scanning
+        if: always()
+        continue-on-error: true   # needs code scanning to be available on this repository
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: reachlight.sarif
+          category: reachlight
+      - name: Keep SBOMs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: |
+            reachlight.cdx.json
+            reachlight.spdx.json

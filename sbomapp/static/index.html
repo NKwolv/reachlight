@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reachlight · OSS SBOM, CVE &amp; reachability scanner</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b4be6'/%3E%3Cpath d='M9 22 16 7l7 15M11.5 17h9' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-beam" viewBox="0 0 24 24"><path d="M5 19 12 4l7 15"/><path d="M8 13h8"/><path d="M3 21h18"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-6 3-11 5.5"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.5 12.5 9-9M16 7l3 3M14 9l2 2"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></symbol>
+  <symbol id="i-bug" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="13" rx="5"/><path d="M9 7a3 3 0 0 1 6 0M3 13h4M17 13h4M4 19l3-2M20 19l-3-2M4 7l3 2M20 7l-3 2"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+  <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 22c4 0 7-3 7-7 0-5-5-7-5-12-3 2-5 5-5 8-1-1-2-2-2-4-2 2-2 5-2 8 0 4 3 7 7 7z"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 18a9 9 0 1 1 16 0"/><path d="m12 14 4-5"/><circle cx="12" cy="14" r="1.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18h.01"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+</svg>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo"><svg viewBox="0 0 24 24"><path d="M5 19 12 4l7 15"/><path d="M8 13h8"/></svg></div>
+    <div>
+      <div class="brand-name">Reachlight<span id="ver" class="brand-ver"></span></div>
+      <div class="brand-tag">Open-source SBOM · CVEs · EPSS · Reachability</div>
+    </div>
+  </div>
+  <div class="head-right">
+    <div id="aiStatus" class="pill" title=""><span class="led"></span><span id="aiStatusText">AI agent</span></div>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="side">
+    <form id="scanForm" class="card" autocomplete="off">
+      <div class="card-title"><svg class="i"><use href="#i-scan"/></svg>New scan</div>
+      <div class="seg" role="tablist">
+        <button type="button" class="active" data-kind="git"><svg class="i"><use href="#i-git"/></svg>Repository</button>
+        <button type="button" data-kind="image"><svg class="i"><use href="#i-box"/></svg>Container image</button>
+      </div>
+      <div id="gitFields">
+        <label class="field">Repository
+          <div class="input-wrap"><svg class="i"><use href="#i-git"/></svg><input id="repo" placeholder="owner/repo or https://github.com/…"></div>
+        </label>
+        <label class="field">Branch, tag or commit <span class="hint">· optional</span>
+          <div class="input-wrap"><svg class="i"><use href="#i-branch"/></svg><input id="ref" placeholder="default branch"></div>
+        </label>
+      </div>
+      <div id="imageFields" hidden>
+        <label class="field">Container image
+          <div class="input-wrap"><svg class="i"><use href="#i-box"/></svg><input id="image" placeholder="nginx:1.25, ghcr.io/org/app:tag"></div>
+        </label>
+        <p class="muted small" style="margin:-4px 0 10px">Pulled straight from the registry (no Docker needed). OS packages and installed language packages are listed.</p>
+      </div>
+
+      <details class="section">
+        <summary class="section-h"><svg class="i"><use href="#i-lock"/></svg>Private repository<svg class="i chev"><use href="#i-chev"/></svg></summary>
+        <label class="field">Access token <span class="hint">· clone only, never stored</span>
+          <div class="input-wrap"><svg class="i"><use href="#i-key"/></svg><input id="token" type="password" placeholder="fine-grained, read-only token"></div>
+        </label>
+      </details>
+
+      <div class="section">
+        <div class="section-h"><svg class="i"><use href="#i-layers"/></svg>Scope</div>
+        <label class="toggle"><input type="checkbox" class="switch" id="includeDev"><span>Include dev &amp; test dependencies</span></label>
+        <label class="toggle"><input type="checkbox" class="switch" id="licenseLookup" checked><span>Look up licences<span class="t-desc">via deps.dev</span></span></label>
+        <label class="toggle"><input type="checkbox" class="switch" id="strictOss"><span>Strict OSS<span class="t-desc">drop components with an unknown licence</span></span></label>
+      </div>
+
+      <details class="section">
+        <summary class="section-h"><svg class="i"><use href="#i-sliders"/></svg>Binaries, C/C++ &amp; build tools<svg class="i chev"><use href="#i-chev"/></svg></summary>
+        <label class="toggle"><input type="checkbox" class="switch" id="netIdentify" checked><span>Identify binaries &amp; vendored code online<span class="t-desc">sends file hashes (never contents) to Maven Central and OSV</span></span></label>
+        <label class="toggle"><input type="checkbox" class="switch" id="nvdLookup" checked><span>Check binaries &amp; C/C++ against NVD<span class="t-desc">set NVD_API_KEY for faster lookups</span></span></label>
+        <label class="toggle"><input type="checkbox" class="switch" id="buildTools"><span>Resolve full trees with build tools<span class="t-desc">go, mvn, gradle or dotnet if installed</span></span></label>
+        <div class="warn-note"><svg class="i" style="width:15px;height:15px;color:var(--high)"><use href="#i-alert"/></svg><span>Maven, Gradle and .NET run the repo's build configuration. Use only on repositories you trust.</span></div>
+      </details>
+
+      <div class="section" id="aiFields">
+        <div class="section-h"><svg class="i"><use href="#i-spark"/></svg>AI reachability agent</div>
+        <label class="toggle"><input type="checkbox" class="switch" id="aiAgent"><span>Let Claude investigate the riskiest findings<span class="t-desc" id="aiNote"></span></span></label>
+        <div class="info-note">Source code the agent reads is sent to Anthropic. AI verdicts can be wrong, so review the evidence.</div>
+        <div class="row2">
+          <label class="field">Max findings<input id="aiMax" type="number" min="1" max="50" value="10" style="margin-top:6px"></label>
+          <label class="field">Effort
+            <select id="aiEffort" style="margin-top:6px"><option>low</option><option>medium</option><option selected>high</option><option>xhigh</option></select>
+          </label>
+        </div>
+      </div>
+
+      <button type="submit" id="scanBtn" class="btn-primary"><svg class="i"><use href="#i-scan"/></svg><span>Scan repository</span></button>
+      <p id="formErr" class="error small" hidden></p>
+    </form>
+
+    <div class="card">
+      <div class="card-title"><svg class="i"><use href="#i-history"/></svg>Recent scans</div>
+      <ul id="history" class="history"><li class="empty-hist">No scans yet. Start one above.</li></ul>
+    </div>
+  </aside>
+
+  <main id="main">
+    <section id="empty" class="fade-in">
+      <div class="hero">
+        <span class="eyebrow"><svg class="i" style="width:14px;height:14px"><use href="#i-beam"/></svg>Reachlight</span>
+        <h1>Find the vulnerabilities <em>your code can actually reach</em>.</h1>
+        <p>Point Reachlight at a GitHub repository. It inventories every third-party open-source component, from lockfiles
+          and manifests to vendored C/C++ and committed binaries, and produces a CycloneDX 1.6 SBOM ranked by real-world risk.</p>
+      </div>
+      <div class="features">
+        <div class="feature"><div class="ic"><svg class="i"><use href="#i-box"/></svg></div><h3>OSS-only SBOM</h3><p>CycloneDX 1.6 with purls, licences, hashes and dependency graph. First-party and non-OSS code is left out, with reasons.</p></div>
+        <div class="feature"><div class="ic"><svg class="i"><use href="#i-bug"/></svg></div><h3>CVE details</h3><p>OSV.dev and NVD advisories with CVSS, CWEs, fixed versions and the nearest safe upgrade.</p></div>
+        <div class="feature"><div class="ic"><svg class="i"><use href="#i-flame"/></svg></div><h3>EPSS &amp; KEV</h3><p>Exploit probability and percentile from FIRST, plus CISA's Known Exploited Vulnerabilities.</p></div>
+        <div class="feature"><div class="ic"><svg class="i"><use href="#i-target"/></svg></div><h3>Reachability</h3><p>Import, dependency-graph and vulnerable-symbol analysis, with file:line evidence. An optional Claude agent traces call paths.</p></div>
+      </div>
+      <div class="card">
+        <h3 class="card-sub">Supported sources</h3>
+        <div class="eco-cloud">
+          <span class="eco">npm · yarn · pnpm · Bun</span><span class="eco">pip · Poetry · uv · Pipenv</span><span class="eco">Go modules</span>
+          <span class="eco">Cargo</span><span class="eco">Bundler</span><span class="eco">Composer</span><span class="eco">Maven · Gradle</span><span class="eco">NuGet</span>
+          <span class="eco">Dart / Flutter</span><span class="eco">Swift PM</span><span class="eco">Elixir Hex</span><span class="eco">Git submodules</span>
+          <span class="eco">CMake FetchContent · CPM</span><span class="eco">Conan</span><span class="eco">vcpkg</span><span class="eco">Vendored C/C++</span>
+          <span class="eco">.jar · .war · .nupkg</span><span class="eco">.dll · .so · .dylib</span><span class="eco">Container images</span><span class="eco">Debian · Ubuntu · Alpine · Wolfi · Rocky · Alma</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="scanView" hidden>
+      <div class="scanhead">
+        <div class="title">
+          <div class="repo-ic"><svg class="i"><use href="#i-git"/></svg></div>
+          <div style="min-width:0"><h1 id="scanTitle"></h1><div id="scanMeta" class="chips"></div></div>
+        </div>
+        <div class="actions">
+          <a id="dlSbom" class="btn btn-primary" href="#"><svg class="i"><use href="#i-download"/></svg>CycloneDX SBOM</a>
+          <a id="dlSpdx" class="btn btn-ghost" href="#"><svg class="i"><use href="#i-file"/></svg>SPDX</a>
+          <a id="dlReport" class="btn btn-ghost" href="#"><svg class="i"><use href="#i-file"/></svg>Report JSON</a>
+          <button id="delScan" class="btn btn-danger" type="button" title="Delete scan"><svg class="i"><use href="#i-trash"/></svg></button>
+        </div>
+      </div>
+
+      <div id="progressBox" class="card" style="margin-bottom:16px">
+        <div id="stepper" class="stepper"></div>
+        <div class="progress"><div id="progressBar"></div></div>
+        <div class="row-between"><span id="progressStage" class="small" style="font-weight:650"></span><span id="progressPct" class="small muted"></span></div>
+        <details id="logBox" class="log"><summary>Scan log</summary><pre id="log"></pre></details>
+      </div>
+      <div id="scanErr" class="alert" hidden></div>
+
+      <div id="results" hidden class="fade-in">
+        <div id="malBanner" class="banner danger" hidden></div>
+
+        <section class="block">
+          <div class="block-h">
+            <h2><svg class="i"><use href="#i-target"/></svg>Action plan</h2>
+            <span class="block-sub">Findings grouped by priority. Priority combines severity, exploit likelihood (EPSS), CISA KEV and reachability.</span>
+            <button type="button" class="linkish" data-goto="sources">How priority works</button>
+          </div>
+          <div class="lanes" id="lanes"></div>
+        </section>
+
+        <div id="alertsBox" class="card alerts" hidden><h3 class="card-sub">Alerts since the scan</h3><ul id="alertsList" class="alert-list"></ul></div>
+
+        <section class="block">
+          <div class="block-h">
+            <h2><svg class="i"><use href="#i-download"/></svg>Fix plan</h2>
+            <span class="block-sub">Upgrades ordered by the most urgent finding they clear. Check release notes: some are major-version upgrades.</span>
+          </div>
+          <div class="card fixplan">
+            <div class="tablewrap flat"><table class="grid" id="fixTable">
+              <thead><tr><th>Priority</th><th>Package</th><th>Upgrade to</th><th>Clears</th><th title="Findings the upgrade does not fix (no fixed version published yet)">Still open</th></tr></thead><tbody></tbody>
+            </table></div>
+            <div id="fixMore" class="small muted fix-foot"></div>
+          </div>
+        </section>
+
+        <section class="block">
+          <div class="block-h"><h2><svg class="i"><use href="#i-gauge"/></svg>Overview</h2></div>
+          <div class="tiles" id="tiles"></div>
+          <div class="charts two">
+            <div class="card"><h3 class="card-sub">Findings by severity</h3><div id="sevBar" class="stack"></div><div id="sevLegend" class="legend"></div></div>
+            <div class="card"><h3 class="card-sub">Findings by reachability</h3><div id="reachBar" class="stack"></div><div id="reachLegend" class="legend"></div>
+              <div class="chart-foot">Darker = more exposed. Grey = not analysable (e.g. OS packages, no source).</div></div>
+          </div>
+        </section>
+
+        <div class="monitor card" id="monitorBar">
+          <div class="mon-left"><span class="mon-ic"><svg class="i"><use href="#i-history"/></svg></span>
+            <div><div class="mon-title">Continuous monitoring</div><div id="monText" class="small muted"></div></div></div>
+          <button type="button" id="recheckBtn" class="btn btn-ghost"><svg class="i"><use href="#i-scan"/></svg>Re-check now</button>
+        </div>
+
+        <details class="card notes" id="notes">
+          <summary><svg class="i"><use href="#i-alert"/></svg><b>How to read these results</b><span class="muted small">Scope, data sources and limits. Read before acting on a finding.</span><svg class="i chev"><use href="#i-chev"/></svg></summary>
+          <ul>
+            <li><b>Scope.</b> Only third-party open-source components are listed. First-party code, non-registry sources, non-OSS licences and (by default) dev-only dependencies are left out; see the <i>Excluded</i> tab for each reason.</li>
+            <li><b>Data freshness.</b> Vulnerabilities come from OSV.dev and NVD, exploit data from FIRST EPSS and CISA KEV, as of <span id="noteScanned"></span>. Lookups are cached for up to 24 hours. New advisories appear every day, so use <i>Re-check now</i> for current data.</li>
+            <li><b>Priority is a triage aid.</b> P1–P4 come from a documented formula (<i>Sources &amp; method</i> tab), not from knowledge of your deployment. Exposure, compensating controls and business impact can raise or lower the real urgency.</li>
+            <li><b>EPSS</b> is the probability that a CVE sees exploitation activity anywhere in the next 30 days. It is not specific to your application. The repository-level figure assumes the CVEs are independent.</li>
+            <li><b>Reachability is evidence, not proof.</b> Python (AST) and Go (govulncheck) calls are resolved precisely. Other languages use import and symbol heuristics. <i>Not imported</i> and <i>Not reachable</i> mean no evidence was found: dynamic loading, reflection, plugins and build tooling can still use a package.</li>
+            <li><b>AI verdicts</b> (marked <span class="ai">AI</span>) are model-generated and can be wrong. Check the call path and evidence before you de-prioritise a finding.</li>
+            <li><b>No finding does not mean safe.</b> Unpublished vulnerabilities, unidentified binaries, modified vendored code and unpinned versions can hide risk.</li>
+            <li><b>Licences</b> are classified automatically for the OSS-only filter. This is not legal advice.</li>
+            <li><b>Confidential.</b> This report and the SBOM downloads list exploitable weaknesses. Share them only with people who need them.</li>
+          </ul>
+        </details>
+
+        <nav class="tabs">
+          <button data-tab="findings" class="active">Vulnerabilities <span id="cntFindings" class="count"></span></button>
+          <button data-tab="components">Components <span id="cntComponents" class="count"></span></button>
+          <button data-tab="excluded">Excluded <span id="cntExcluded" class="count"></span></button>
+          <button data-tab="sources">Sources &amp; method</button>
+        </nav>
+
+        <div id="tab-findings" class="tab">
+          <div class="filters">
+            <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="fSearch" type="search" placeholder="Search CVE, package, CWE, summary…"></div>
+            <select id="fPriority"><option value="">All priorities</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option></select>
+            <select id="fSeverity"><option value="">All severities</option><option>critical</option><option>high</option><option>medium</option><option>low</option><option>unknown</option></select>
+            <select id="fReach"><option value="">All reachability</option><option value="reachable">Reachable</option><option value="imported">Imported</option><option value="transitive">Transitive</option><option value="unknown">Unknown</option><option value="not_imported">Not imported</option><option value="not_reachable">Not reachable</option></select>
+            <label class="chk"><input type="checkbox" id="fKev">KEV only</label>
+            <label class="chk"><input type="checkbox" id="fProd">Hide test-only</label>
+            <label class="chk"><input type="checkbox" id="fGroup" checked>Group by priority</label>
+          </div>
+          <div class="tablewrap">
+            <table id="findingsTable" class="grid">
+              <thead><tr>
+                <th data-sort="risk">Priority</th><th data-sort="id">Vulnerability</th><th data-sort="component_name">Package</th>
+                <th data-sort="cvss">Severity</th><th data-sort="epss">EPSS</th><th data-sort="reach">Reachability</th><th>Fix</th>
+              </tr></thead>
+              <tbody></tbody>
+            </table>
+            <div id="findingsEmpty" class="empty-state" hidden><svg class="i"><use href="#i-shield"/></svg><div>No vulnerabilities match.</div></div>
+          </div>
+        </div>
+
+        <div id="tab-components" class="tab" hidden>
+          <div class="filters">
+            <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="cSearch" type="search" placeholder="Search package or licence…"></div>
+            <select id="cEco"><option value="">All ecosystems</option></select>
+            <label class="chk"><input type="checkbox" id="cVuln">Vulnerable only</label>
+            <label class="chk"><input type="checkbox" id="cDirect">Direct only</label>
+          </div>
+          <div class="tablewrap">
+            <table id="componentsTable" class="grid">
+              <thead><tr><th>Package</th><th>Version</th><th>Ecosystem</th><th>Type</th><th>Detected via</th><th>Licence</th><th>Reachability</th><th>Vulns</th><th>EPSS (any)</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="tab-excluded" class="tab" hidden>
+          <p class="muted small" style="margin:0 0 10px">Left out of the OSS-only SBOM: first-party code, non-registry sources, non-OSS licences, unidentified binaries and, unless enabled, dev-only dependencies.</p>
+          <div class="tablewrap"><table id="excludedTable" class="grid">
+            <thead><tr><th>Package</th><th>Version</th><th>Ecosystem</th><th>Reason</th><th>File</th></tr></thead><tbody></tbody>
+          </table></div>
+        </div>
+
+        <div id="tab-sources" class="tab" hidden>
+          <div class="charts" style="grid-template-columns:1fr 1fr">
+            <div class="card"><h3 class="card-sub">Manifests, lockfiles &amp; binaries parsed</h3><ul id="manifestList" class="mono small"></ul></div>
+            <div class="card"><h3 class="card-sub">Warnings</h3><ul id="warnList" class="mono small"></ul></div>
+          </div>
+          <div class="card formula">
+            <h3 class="card-sub">How the risk score works</h3>
+            <p><code>risk = (0.45 × CVSS/10 + 0.55 × EPSS percentile) × reachability × 100</code></p>
+            <p>Reachability factors: reachable 1.0, imported 0.8, unknown 0.7, transitive 0.6, not imported 0.3, not reachable 0.15. Test-only usage halves the score.
+              CISA KEV entries are floored at 90 when live (55 otherwise). <b>P1</b> ≥ 70 · <b>P2</b> ≥ 45 · <b>P3</b> ≥ 20 · else <b>P4</b>.</p>
+            <p>Exploit probability = <code>1 − ∏(1 − EPSSᵢ)</code> over unique vulnerabilities: the chance that at least one is exploited in the wild within 30 days, assuming independence.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<footer class="disclaimer">
+  <svg class="i"><use href="#i-shield"/></svg>
+  <p><b>Reachlight</b> produces automated, best-effort results from public data (OSV.dev, NVD, FIRST EPSS, CISA KEV, deps.dev) and static analysis.
+    Results can be incomplete or wrong: the absence of a finding does not mean a component is safe, and reachability verdicts are not proof.
+    Verify findings before acting on them. Licence information is not legal advice. Reports are confidential. Vulnerability data courtesy of OSV.dev, NIST NVD, FIRST.org and CISA.</p>
+</footer>
+<div id="tooltip" role="tooltip"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

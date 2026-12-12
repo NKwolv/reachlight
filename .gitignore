@@ -1,0 +1,18 @@
+# Scan results, alerts and API caches: confidential vulnerability data, never commit
+data/
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+# Outputs people generate locally
+*.cdx.json
+*.spdx.json
+*.sarif
+benchmark.md
+benchmark.json
+reachlight-report*.json
+# Secrets / local settings
+.env
+*.pem
+.claude/settings.local.json

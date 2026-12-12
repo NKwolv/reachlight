@@ -1,0 +1,44 @@
+# Example GitHub Actions workflow: copy to .github/workflows/reachlight.yml in the repository you want to scan.
+# Assumes Reachlight is vendored under tools/reachlight (or adjust the path / clone it in a step).
+name: Reachlight
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"        # nightly: catches newly published CVEs and EPSS/KEV changes
+
+permissions:
+  contents: read
+  security-events: write          # upload SARIF to GitHub code scanning
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Scan dependencies
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}            # optional
+        run: |
+          python tools/reachlight/reachlight.py scan . \
+            --repo-url "${{ github.server_url }}/${{ github.repository }}" \
+            --policy reachlight-policy.json \
+            --sbom reachlight.cdx.json --spdx reachlight.spdx.json --sarif reachlight.sarif
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: reachlight.sarif
+          category: reachlight
+      - name: Keep SBOMs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: |
+            reachlight.cdx.json
+            reachlight.spdx.json
