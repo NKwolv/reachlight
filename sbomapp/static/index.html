@@ -99,7 +99,7 @@
         <summary class="section-h"><svg class="i"><use href="#i-sliders"/></svg>More options<svg class="i chev"><use href="#i-chev"/></svg></summary>
         <div class="opt-h">What to include</div>
         <label class="toggle"><input type="checkbox" class="switch" id="includeDev"><span>Include dev &amp; test dependencies</span></label>
-        <label class="toggle"><input type="checkbox" class="switch" id="licenseLookup" checked><span>Look up licences<span class="t-desc">via deps.dev</span></span></label>
+        <label class="toggle"><input type="checkbox" class="switch" id="licenseLookup" checked><span>Look up licences<span class="t-desc">via deps.dev and Hugging Face</span></span></label>
         <label class="toggle"><input type="checkbox" class="switch" id="strictOss"><span>Strict OSS<span class="t-desc">drop components with an unknown licence</span></span></label>
         <div class="opt-h">Compiled files and build tools</div>
         <label class="toggle"><input type="checkbox" class="switch" id="netIdentify" checked><span>Identify binaries &amp; vendored code online<span class="t-desc">sends file hashes (never contents) to Maven Central and OSV</span></span></label>
@@ -222,6 +222,7 @@
         <nav class="tabs">
           <button type="button" data-tab="findings" class="active" aria-pressed="true">Vulnerabilities <span id="cntFindings" class="count"></span></button>
           <button type="button" data-tab="components" aria-pressed="false">Components <span id="cntComponents" class="count"></span></button>
+          <button type="button" data-tab="aibom" aria-pressed="false">AI-BOM <span id="cntAi" class="count"></span></button>
           <button type="button" data-tab="excluded" aria-pressed="false">Excluded <span id="cntExcluded" class="count"></span></button>
           <button type="button" data-tab="sources" aria-pressed="false">Sources &amp; method</button>
         </nav>
@@ -272,6 +273,10 @@
           </div>
         </div>
 
+        <div id="tab-aibom" class="tab" hidden>
+          <p class="view-intro">AI models, datasets and libraries found in this project. Model files are inspected without being loaded. Training data and intended use can't be worked out from code.</p>
+          <div id="aiInventory"></div>
+        </div>
         <div id="tab-excluded" class="tab" hidden>
           <p class="muted small" style="margin:0 0 10px">Left out of the OSS-only SBOM: first-party code, non-registry sources, non-OSS licences, unidentified binaries and, unless enabled, dev-only dependencies.</p>
           <div class="tablewrap"><table id="excludedTable" class="grid">

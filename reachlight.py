@@ -82,6 +82,10 @@ def cmd_scan(a):
 
     s = report["summary"]
     print(f"\nReachlight {__version__} · {report['repo']}")
+    ai = s.get("aibom") or {}
+    if ai.get("model_files") or ai.get("references") or ai.get("datasets") or ai.get("libraries"):
+        print(f"  AI-BOM: {ai['model_files']} model file(s) · {ai['references']} model reference(s) · "
+              f"{ai['datasets']} dataset(s) · {ai['libraries']} AI libraries · {ai['risks']} risk(s), {ai['high_risks']} high")
     print(f"  {s['components']} OSS components · {s['unique_vulns']} vulnerabilities · "
           f"P1 {s['by_priority']['P1']} · P2 {s['by_priority']['P2']} · reachable {s['by_reachability'].get('reachable', 0)} · "
           f"KEV {s['kev']} · malicious {s.get('malicious', 0)}")

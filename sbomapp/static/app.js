@@ -439,7 +439,7 @@ function renderReport() {
   $("#cEco").innerHTML = '<option value="">All ecosystems</option>' + ecos.map((e) => `<option>${esc(e)}</option>`).join("");
   $("#manifestList").innerHTML = r.manifests.map((m) => `<li>${esc(m)}</li>`).join("") || "<li>none</li>";
   $("#warnList").innerHTML = r.warnings.map((m) => `<li>${esc(m)}</li>`).join("") || '<li class="muted">none</li>';
-  renderFindings(); renderComponents(); renderExcluded(); renderFixed();
+  renderFindings(); renderComponents(); renderExcluded(); renderFixed(); renderAiBom();
   if (state.sel) renderPanel();
 }
 
@@ -811,6 +811,32 @@ function renderComponents() {
       <td>${c.vuln_count ? `<span class="badge sev-${esc(c.max_severity)}">${c.vuln_count}</span>` : '<span class="muted">0</span>'}</td>
       <td class="small">${c.epss_aggregate == null ? '<span class="muted">–</span>' : pct(c.epss_aggregate, 2)}</td></tr>`;
   }).join("");
+}
+
+function renderAiBom() {
+  const ai = state.report.aibom;
+  const box = $("#aiInventory");
+  if (!ai) { $("#cntAi").textContent = ""; box.innerHTML = '<p class="muted">Run a new check to build the AI-BOM.</p>'; return; }
+  $("#cntAi").textContent = ai.models.length + ai.references.length + ai.libraries.length;
+  const table = (title, head, rows) => rows.length ? `<div class="card aicard"><h3 class="card-sub">${title}</h3><div class="aiwrap"><table class="grid">
+      <thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div></div>` : "";
+  const level = (l) => `<span class="ailevel ${esc(l)}">${esc(l)}</span>`;
+  const safety = { "data-only": ["low", "data only"], "can-run-code": ["medium", "can run code"], dangerous: ["high", "dangerous"] };
+  const size = (n) => n == null ? "–" : n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+  const where = (uses) => uses.slice(0, 3).map((u) => `<div class="small muted">${esc(u.file)}:${esc(u.line)}</div>`).join("");
+  box.innerHTML = [
+    table("Risks", ["Level", "What", "Where"], ai.risks.map((r) =>
+      `<tr><td>${level(r.level)}</td><td>${esc(r.title)}${r.code ? `<div class="small muted mono">${esc(r.code)}</div>` : ""}</td><td class="small">${esc(r.file)}:${esc(r.line)}</td></tr>`)),
+    table("Model files", ["File", "Format", "Safety", "Size", "SHA-256"], ai.models.map((m) =>
+      `<tr><td>${esc(m.path)}${m.lfs ? ' <span class="tag">Git LFS, not downloaded</span>' : ""}</td><td>${esc(m.format)}</td>
+        <td><span class="ailevel ${safety[m.safety][0]}">${safety[m.safety][1]}</span></td><td>${size(m.size)}</td><td class="small mono">${esc((m.sha256 || "–").slice(0, 16))}</td></tr>`)),
+    table("Models and datasets used by the code", ["Name", "Type", "Source", "Pinned", "Licence", "Used in"], ai.references.map((r) =>
+      `<tr><td class="pkg">${esc(r.id)}</td><td>${esc(r.kind === "hosted" ? "hosted model" : r.kind)}</td><td>${esc(r.source)}</td>
+        <td>${r.kind === "hosted" ? "–" : r.revision ? "yes" : '<span class="ailevel medium">no</span>'}</td>
+        <td>${esc(r.license || "unknown")}</td><td>${where(r.uses)}</td></tr>`)),
+    table("AI libraries", ["Library", "Version", "Ecosystem", "Licence"], ai.libraries.map((l) =>
+      `<tr><td class="pkg">${esc(l.name)}</td><td class="ver">${esc(l.version || "unpinned")}</td><td>${esc(l.ecosystem)}</td><td>${esc(l.license || "unknown")}</td></tr>`)),
+  ].join("") || '<p class="muted">No AI models, datasets or libraries found.</p>';
 }
 
 function renderExcluded() {

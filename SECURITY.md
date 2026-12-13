@@ -121,6 +121,7 @@ The **Resolve full trees with build tools** option runs tools installed on your 
 | Container registries (Docker Hub, GHCR, Quay…) | Image pull requests (+ your registry token if given) | Image scans |
 | Dependency-Track (`DTRACK_URL`) | The full CycloneDX SBOM, including vulnerabilities | Only when `DTRACK_URL` + `DTRACK_API_KEY` are set |
 | `api.osv.dev`, `api.first.org`, `cisa.gov` (re-checks) | Same as a scan: package coordinates and CVE IDs | Automatic re-checks every 24 h while the server runs (`REACHLIGHT_MONITOR_HOURS=0` turns them off) |
+| `huggingface.co` | IDs of models and datasets named in the scanned code | When the AI-BOM finds any and licence lookup is on (turn off with **Look up licences** or `--no-licenses`) |
 | `services.nvd.nist.gov` | Product names / CPEs and versions of binaries and C/C++ packages (+ `NVD_API_KEY` if set) | "Check binaries & C/C++ against NVD" |
 
 Your **source code is sent only to Anthropic, and only when you turn on the AI agent**. Without it, outside

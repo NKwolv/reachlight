@@ -8,7 +8,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 
-from . import ai_agent
+from . import ai_agent, aibom
 from .clone import clone_repo, remove_tree
 from .cyclonedx import build_bom
 from .licenses import classify, enrich_licenses
@@ -195,9 +195,12 @@ def run_scan(repo_url: str | None, ref: str | None, token: str | None, options: 
         meta = {"repo": repo_url, "repo_name": repo_name, **info, "options": _public_opts(options),
                 "epss_repo": combine_probabilities(uniq_epss.values()),
                 "kind": "image" if image else ("path" if source_path else "git"), "image": image_meta}
-        bom = build_bom(meta, comps, findings_by_comp, excluded)
+        ai_inventory = aibom.scan(workdir, comps, log, lookup=network and options.get("license_lookup", True) is not False)
+        bom = aibom.add_to_bom(build_bom(meta, comps, findings_by_comp, excluded), ai_inventory)
 
         report = _report(meta, comps, findings_by_comp, excluded, ctx, uniq_epss, live_epss, ai_meta, time.time() - t0)
+        report["aibom"] = ai_inventory
+        report["summary"]["aibom"] = aibom.counts(ai_inventory)
         stage("done", 100)
         log(f"Done in {time.time() - t0:.1f}s")
         return report, bom

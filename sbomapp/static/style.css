@@ -647,3 +647,10 @@ button:focus-visible, a:focus-visible, summary:focus-visible, li[tabindex]:focus
 .panel .grid2 > * { min-width: 0; }
 .panel-body { overflow-wrap: anywhere; }
 .atype.severity_changed { background: var(--crit); } .atype.fix_changed { background: var(--sky); } .atype.withdrawn { background: var(--none); }
+
+/* AI-BOM */
+.aicard { margin-bottom: 14px; }
+.aiwrap { overflow-x: auto; }
+.ailevel { display: inline-block; font-size: 11px; font-weight: 750; padding: 1px 8px; border-radius: 6px; border: 1px solid currentColor; white-space: nowrap; }
+.ailevel.high { background: var(--crit); border-color: var(--crit); color: #fff; }
+.ailevel.medium { color: var(--high); } .ailevel.low { color: var(--muted); }

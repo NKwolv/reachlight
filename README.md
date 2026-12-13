@@ -19,7 +19,7 @@ double-check the riskiest findings.
 ![Summary view: verdict, biggest risks in plain language and the work needed](docs/screenshot-summary.jpg)
 
 **Contents:** [Quick start](#quick-start) · [Web app](#web-app) · [CLI and CI](#cli-and-ci) ·
-[How findings are ranked](#how-findings-are-ranked) · [AI agent](#ai-agent-optional) · [What it scans](#what-it-scans) ·
+[How findings are ranked](#how-findings-are-ranked) · [AI agent](#ai-agent-optional) · [What it scans](#what-it-scans) · [AI-BOM](#ai-bom) ·
 [Monitoring](#monitoring) · [Settings](#settings) · [Limits](#limits) · [Development](#development)
 
 ## Quick start
@@ -214,6 +214,25 @@ and Java packages, and lockfiles. Multi-arch images default to linux/amd64.
 **run the repository's build configuration**, so use it only on code you trust (see [SECURITY.md](SECURITY.md)).
 Repo wrappers (`mvnw`, `gradlew`) are never run.
 </details>
+
+## AI-BOM
+
+Every check also builds an AI bill of materials, shown under **Investigate → AI-BOM** and included in the CycloneDX SBOM.
+
+| Found | How | In CycloneDX |
+|---|---|---|
+| Model files (`.safetensors`, `.onnx`, `.gguf`, `.tflite`, `.task`, `.pkl`, `.joblib`, `.pt`, `.h5`, `.keras` and others) | Hash, format and size; Git LFS pointers are read, not downloaded | `machine-learning-model` |
+| Models and datasets named in code (Hugging Face loaders, hosted model names) | Source patterns, with file and line | `machine-learning-model`, `data` |
+| AI libraries | Package names | `reachlight:ai:kind = library` |
+| Licences | Hugging Face for public models and datasets | `licenses` |
+
+**Risks flagged:** pickle-based files (loading can run code), files whose pickle imports modules such as `os` or
+`subprocess`, `trust_remote_code=True`, `torch.load(weights_only=False)`, `pickle` or `joblib` loading, and downloads not
+pinned to a revision. Model files are **never loaded**; pickle streams are only disassembled. A file with no flag is not
+proven safe.
+
+Detection is pattern-based: names built at run time or kept in configuration can be missed. Training data, evaluation
+and intended use can't be derived from code. Container image scans don't extract model files.
 
 ## Monitoring
 
