@@ -52,7 +52,7 @@ def _set(c, **kw):
 
 
 def _hashes(data: bytes) -> dict:
-    return {"SHA-1": hashlib.sha1(data).hexdigest(), "SHA-256": hashlib.sha256(data).hexdigest()}
+    return {"SHA-1": hashlib.sha1(data, usedforsecurity=False).hexdigest(), "SHA-256": hashlib.sha256(data).hexdigest()}
 
 
 def _walk(root, skip_rel=()):
@@ -273,7 +273,7 @@ def scan_nupkg(ctx, data: bytes, label: str):
     try:
         zf = zipfile.ZipFile(io.BytesIO(data))
         spec = next(n for n in zf.namelist() if n.endswith(".nuspec") and "/" not in n)
-        root = ET.fromstring(zf.read(spec))
+        root = ET.fromstring(zf.read(spec))  # nosec B314 - expat blocks entity expansion; no external entities
     except (zipfile.BadZipFile, StopIteration, ET.ParseError):
         ctx.exclude("NuGet", label.split("/")[-1], "", "unreadable .nupkg", label)
         return
@@ -718,7 +718,7 @@ def scan_vendored(ctx, files, log):
                     blob = fh.read()
             except OSError:
                 continue
-            hashes.append({"hash": base64.b64encode(hashlib.md5(blob).digest()).decode(),
+            hashes.append({"hash": base64.b64encode(hashlib.md5(blob, usedforsecurity=False).digest()).decode(),
                            "file_path": rel[len(lib_dir) + 1:]})
             base = rel.split("/")[-1]
             if base.lower().endswith((".h", ".hpp", ".hh", ".hxx")):

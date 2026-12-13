@@ -1,0 +1,35 @@
+# Secret and code scanning. GitHub's own secret scanning and CodeQL need a paid plan on private
+# repositories, so these free tools run instead.
+name: Security
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "41 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # scan the whole history
+      - name: gitleaks
+        run: docker run --rm -v "$PWD:/src:ro" ghcr.io/gitleaks/gitleaks:v8.28.0 git /src --redact --no-banner
+  sast:
+    name: Code scan (Bandit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bandit
+        run: |
+          pip install bandit
+          bandit -r sbomapp app.py reachlight.py benchmark.py -ll

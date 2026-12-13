@@ -80,7 +80,7 @@ class Registry:
             if self.bearer:
                 h["Authorization"] = f"Bearer {self.bearer}"
             try:
-                return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=120)
+                return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=120)  # nosec B310 - https URL built from a validated registry reference
             except urllib.error.HTTPError as e:
                 if e.code == 401 and attempt == 0:
                     self._auth(e.headers.get("WWW-Authenticate", ""))
@@ -97,7 +97,7 @@ class Registry:
         if self.user_token:
             import base64
             h["Authorization"] = "Basic " + base64.b64encode(f"token:{self.user_token}".encode()).decode()
-        with urllib.request.urlopen(urllib.request.Request(q, headers=h), timeout=60) as r:
+        with urllib.request.urlopen(urllib.request.Request(q, headers=h), timeout=60) as r:  # nosec B310 - token realm is checked to be https above
             d = json.loads(r.read())
         self.bearer = d.get("token") or d.get("access_token")
 

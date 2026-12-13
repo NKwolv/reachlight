@@ -32,7 +32,7 @@ def http_json(url: str, payload=None, timeout: int = 45, retries: int = 4, heade
     for attempt in range(retries):
         try:
             req = urllib.request.Request(url, data=body, headers=hdrs, method="POST" if body is not None else "GET")
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310 - callers pass https API URLs, or the operator's own DTRACK_URL
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code == 404:

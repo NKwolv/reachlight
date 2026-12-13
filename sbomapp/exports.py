@@ -11,7 +11,7 @@ from .licenses import is_spdx_expression
 
 
 def _spdx_id(s: str) -> str:
-    return "SPDXRef-" + re.sub(r"[^A-Za-z0-9.\-]+", "-", s)[:120] + "-" + hashlib.sha1(s.encode()).hexdigest()[:8]
+    return "SPDXRef-" + re.sub(r"[^A-Za-z0-9.\-]+", "-", s)[:120] + "-" + hashlib.sha1(s.encode(), usedforsecurity=False).hexdigest()[:8]
 
 
 def to_spdx(report: dict) -> dict:

@@ -274,7 +274,7 @@ def serve(host="127.0.0.1", port=8765):
         threading.Thread(target=_monitor_loop, daemon=True).start()
     httpd = ThreadingHTTPServer((host, port), Handler)
     httpd.allowed_hosts = {"localhost", "127.0.0.1", "::1", host.lower()}
-    print(f"Reachlight {__version__} running at http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}")
+    print(f"Reachlight {__version__} running at http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}")  # nosec B104 - only formats the printed URL; default bind is 127.0.0.1
     ok, why = ai_agent.available()
     print(f"AI reachability agent: {'available - ' + why if ok else 'disabled - ' + why}")
     try:

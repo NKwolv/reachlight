@@ -834,7 +834,7 @@ def parse_poms(paths, ctx: ParseContext):
     poms, props = [], {}
     for path in paths:
         try:
-            root = _strip_ns(ET.parse(path).getroot())
+            root = _strip_ns(ET.parse(path).getroot())  # nosec B314 - expat blocks entity expansion; no external entities
         except ET.ParseError as e:
             ctx.warnings.append(f"{ctx.rel(path)}: {e}")
             continue
@@ -946,7 +946,7 @@ def parse_nuget_lock(path, ctx: ParseContext):
 
 def parse_csproj(path, ctx: ParseContext, central: dict):
     try:
-        root = _strip_ns(ET.parse(path).getroot())
+        root = _strip_ns(ET.parse(path).getroot())  # nosec B314 - expat blocks entity expansion; no external entities
     except ET.ParseError as e:
         ctx.warnings.append(f"{ctx.rel(path)}: {e}")
         return
@@ -967,7 +967,7 @@ def parse_csproj(path, ctx: ParseContext, central: dict):
 
 def parse_packages_config(path, ctx: ParseContext):
     try:
-        root = ET.parse(path).getroot()
+        root = ET.parse(path).getroot()  # nosec B314 - expat blocks entity expansion; no external entities
     except ET.ParseError:
         return
     for p in root.iter("package"):
@@ -1255,7 +1255,7 @@ def discover(root: str, log=lambda m: None, build_tools: bool = False, repo_url:
     for d, files in tree:
         if "Directory.Packages.props" in files:
             try:
-                r = _strip_ns(ET.parse(os.path.join(d, "Directory.Packages.props")).getroot())
+                r = _strip_ns(ET.parse(os.path.join(d, "Directory.Packages.props")).getroot())  # nosec B314 - expat blocks entity expansion; no external entities
                 for pv in r.iter("PackageVersion"):
                     if pv.get("Include") and pv.get("Version"):
                         central[pv.get("Include").lower()] = pv.get("Version")
