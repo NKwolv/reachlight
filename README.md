@@ -46,6 +46,8 @@ Results are split into three views, chosen in the sidebar (a top bar on phones):
 
 **Downloads:** a one-page HTML summary to send to others, CycloneDX 1.6, SPDX 2.3 and the JSON report. **New check** returns
 to the form. **Your projects** shows each project once, with its latest result, a trend and earlier checks.
+**Copy link** on the Summary view copies a result's address. It only opens where your Reachlight server can be reached, so
+send the summary file to anyone else.
 
 The web app words priorities as **Act now**, **Plan next**, **Backlog** and **Low**. The CLI, policy files and SARIF call them
 P1 to P4.
@@ -224,6 +226,7 @@ data/             local scan data    sbomapp/vulns.py, nvd.py vulnerability data
                                      sbomapp/overrides.py, policy.py
                                      sbomapp/cyclonedx.py, exports.py
                                      sbomapp/server.py, static/   API and UI
+                                     sbomapp/monitor.py, changes.py
 ```
 </details>
 

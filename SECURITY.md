@@ -12,7 +12,7 @@ Read it before you scan private code or turn on the AI agent.
 - [ ] Leave **Resolve full trees with build tools** off for repositories you don't trust. Maven, Gradle and .NET resolution runs the repo's build configuration.
 - [ ] Treat SBOMs and reports as **confidential**: they list exploitable weaknesses in your software.
 - [ ] Delete scans you no longer need, and protect the `data/` folder.
-- [ ] Treat `not_reachable` and AI verdicts as triage input, not proof. Patch P1/P2 findings anyway when a fix exists.
+- [ ] Treat `not_reachable` and AI verdicts as triage input, not proof. Patch **Act now** and **Plan next** (P1/P2) findings anyway when a fix exists.
 - [ ] Keep Python, git and the `anthropic` package up to date.
 
 ## 2. Security model
@@ -171,10 +171,12 @@ whose credentials you use.
   be deleted at any time; it's rebuilt on demand.
 - Set `SBOM_DATA_DIR` to keep data somewhere else (for example, an encrypted volume).
 
-## 6. Sharing SBOMs
+## 6. Sharing SBOMs and summaries
 
 - An SBOM with a `vulnerabilities` section is a map of how to attack your software. Share it only with people who need it, over
   authenticated channels.
+- The **one-page summary** (HTML download) names vulnerable packages, the versions to upgrade to and how urgent each is. Treat
+  it as confidential like the SBOM: once sent, anyone holding the file can open it.
 - To publish an SBOM externally, strip `vulnerabilities` and the `reachlight:reachability*` / `risk:*` properties, or
   share a separate VEX document after review.
 - `analysis.state` values are generated automatically: `exploitable` (reachable) and `not_affected /
