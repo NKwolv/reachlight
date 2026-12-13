@@ -7,6 +7,7 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -17,6 +18,34 @@ CACHE_DIR = DATA_DIR / "cache"
 
 class HttpError(Exception):
     pass
+
+
+_SECRET_HEADERS = {"authorization", "proxy-authorization", "cookie", "x-api-key", "apikey"}
+
+
+class _KeepSecretsHome(urllib.request.HTTPRedirectHandler):
+    """urllib copies every header to a redirect target. Drop keys and tokens when it is a different server."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if old.scheme == "https" and new.scheme != "https":
+            raise urllib.error.HTTPError(req.full_url, code, "refused a redirect from https to http", headers, fp)
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is None:
+            return None
+        ports = {"http": 80, "https": 443}
+        same = old.hostname == new.hostname and (
+            (old.scheme == new.scheme and (old.port or ports.get(old.scheme)) == (new.port or ports.get(new.scheme)))
+            or (old.scheme == "http" and new.scheme == "https" and old.port is None and new.port is None))
+        if not same:
+            for name in [h for h in redirected.headers if h.lower() in _SECRET_HEADERS]:
+                del redirected.headers[name]
+        return redirected
+
+
+def open_url(req: urllib.request.Request, timeout: float):
+    """urlopen for requests that may carry a key or token."""
+    return urllib.request.build_opener(_KeepSecretsHome).open(req, timeout=timeout)  # nosec B310 - callers choose the URL
 
 
 def http_json(url: str, payload=None, timeout: int = 45, retries: int = 4, headers: dict | None = None):
@@ -32,7 +61,7 @@ def http_json(url: str, payload=None, timeout: int = 45, retries: int = 4, heade
     for attempt in range(retries):
         try:
             req = urllib.request.Request(url, data=body, headers=hdrs, method="POST" if body is not None else "GET")
-            with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310 - callers pass https API URLs, or the operator's own DTRACK_URL
+            with open_url(req, timeout) as resp:  # callers pass https API URLs, or the operator's own DTRACK_URL
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code == 404:

@@ -18,7 +18,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import quote
 
-from .util import USER_AGENT
+from .util import USER_AGENT, open_url
 
 API = "https://api.github.com"
 _NAME = re.compile(r"^@?[A-Za-z0-9][A-Za-z0-9._\-/:]{0,200}$")
@@ -36,7 +36,7 @@ def _api(method: str, path: str, token: str | None, body: dict | None = None):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(API + path, data=data, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=40) as resp:  # nosec B310 - fixed https host
+        with open_url(req, 40) as resp:  # fixed https host
             return json.loads(resp.read() or b"null")
     except urllib.error.HTTPError as e:
         why = {401: "GitHub rejected the token", 403: "GitHub refused: the token lacks permission, or the rate limit is used up",
