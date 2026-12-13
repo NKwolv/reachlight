@@ -1210,8 +1210,11 @@ def parse_mix_exs(path, ctx: ParseContext, has_lock: bool):
     m = re.search(r"\bapp:\s*:(\w+)", text)
     if m:
         ctx.first_party.add(("Hex", m.group(1)))
-    body = re.search(r"defp?\s+deps(?:\(\))?\s+do(.*?)\n\s*end\b", text, re.S)
-    for dm in re.finditer(r"\{\s*:(\w+)\s*,([^{}]*?(?:\[[^\]]*\][^{}]*?)*)\}", body.group(1) if body else ""):
+    # two single passes: one regex for the whole block takes minutes on a crafted file
+    head = re.search(r"defp?\s+deps(?:\(\))?\s+do", text)
+    tail = re.compile(r"\n[ \t\r]*end\b").search(text, head.end()) if head else None
+    body = text[head.end():tail.start()] if tail else ""
+    for dm in re.finditer(r"\{\s*:(\w+)\s*,((?:[^{}\[]|\[[^\[\]]*\]|\[(?![^\[\]]*\])){0,500})\}", body):
         name, rest = dm.group(1), dm.group(2)
         if re.search(r"\b(path|git|github|in_umbrella):", rest):
             if "in_umbrella" in rest or "path:" in rest:

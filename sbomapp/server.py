@@ -442,7 +442,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _static(self, name):
         f = (STATIC / name).resolve()
-        if not str(f).startswith(str(STATIC)) or not f.is_file():
+        if not f.is_relative_to(STATIC) or not f.is_file():
             return self._err(404, "not found")
         ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype.endswith("javascript"):
