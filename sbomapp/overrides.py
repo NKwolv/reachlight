@@ -1,0 +1,147 @@
+"""Manual severity overrides, with a required name, reason and expiry, and an append-only audit log.
+
+An override is tied to repository + package (ecosystem and name) + advisory, so it survives re-scans and
+version bumps until it expires. It is applied when a report or SBOM is served; the stored scan stays as
+scanned. The original severity is always kept and shown.
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+from datetime import date, datetime, timedelta, timezone
+
+from .util import DATA_DIR
+
+PATH = DATA_DIR / "overrides.json"
+SEVERITIES = ("critical", "high", "medium", "low")
+MAX_DAYS = 365
+_lock = threading.Lock()
+
+
+class OverrideError(ValueError):
+    pass
+
+
+def _load() -> dict:
+    try:
+        d = json.loads(PATH.read_text("utf-8"))
+    except FileNotFoundError:
+        d = {}
+    # A damaged file must not be silently replaced by an empty one: let the error surface.
+    d.setdefault("active", {})
+    d.setdefault("audit", [])
+    return d
+
+
+def _save(d: dict) -> None:
+    PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=2), "utf-8")
+    os.replace(tmp, PATH)
+
+
+def _key(repo: str, component_key: str, advisory: str) -> str:
+    eco, name = component_key.split("|")[:2]
+    return "\x1f".join((repo, eco, name, advisory))
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def set_override(report: dict, component_key: str, advisory: str, severity: str, reason: str, author: str, expires: str) -> None:
+    f = next((f for f in report["findings"] if f["component"] == component_key and f["id"] == advisory), None)
+    if not f:
+        raise OverrideError("finding not found in this scan")
+    if f.get("malicious"):
+        raise OverrideError("a malicious package cannot be downgraded; remove it")
+    if severity not in SEVERITIES:
+        raise OverrideError("severity must be critical, high, medium or low")
+    reason, author = (reason or "").strip(), (author or "").strip()
+    if not 10 <= len(reason) <= 1000:
+        raise OverrideError("give a reason of 10 to 1000 characters")
+    if not 2 <= len(author) <= 80:
+        raise OverrideError("enter your name (2 to 80 characters)")
+    try:
+        until = date.fromisoformat(expires or "")
+    except ValueError:
+        raise OverrideError("choose an expiry date")
+    if not date.today() < until <= date.today() + timedelta(days=MAX_DAYS):
+        raise OverrideError(f"expiry must be in the future and within {MAX_DAYS} days")
+    entry = {"severity": severity, "reason": reason, "author": author, "expires": until.isoformat(), "created": _now()}
+    with _lock:
+        d = _load()
+        d["active"][_key(report["repo"], component_key, advisory)] = entry
+        d["audit"].append({"action": "set", "repo": report["repo"], "component": component_key, "advisory": advisory,
+                           "original_severity": f["severity"], **entry})
+        _save(d)
+
+
+def remove_override(report: dict, component_key: str, advisory: str, author: str) -> None:
+    author = (author or "").strip()
+    if not 2 <= len(author) <= 80:
+        raise OverrideError("enter your name (2 to 80 characters)")
+    with _lock:
+        d = _load()
+        if not d["active"].pop(_key(report["repo"], component_key, advisory), None):
+            raise OverrideError("no override on this finding")
+        d["audit"].append({"action": "removed", "repo": report["repo"], "component": component_key,
+                           "advisory": advisory, "author": author, "created": _now()})
+        _save(d)
+
+
+def apply(report: dict) -> dict:
+    """Apply unexpired overrides to a freshly loaded report, re-scoring and re-counting."""
+    from .monitor import _refresh_summary
+    from .pipeline import risk_score
+    with _lock:
+        active = _load()["active"]
+    today, changed = date.today().isoformat(), False
+    for f in report["findings"]:
+        o = active.get(_key(report["repo"], f["component"], f["id"]))
+        if not o or f.get("malicious"):
+            continue
+        if o["expires"] <= today:
+            f["override_expired"] = o
+            continue
+        f["original_severity"], f["original_risk"], f["original_priority"] = f["severity"], f["risk"], f["priority"]
+        f["override"] = o
+        f["severity"] = o["severity"]
+        # score from the chosen severity instead of the published CVSS
+        f["risk"], f["priority"] = risk_score({**f, "cvss_score": None})
+        changed = True
+    if changed:
+        report["findings"].sort(key=lambda f: -f.get("risk", 0))
+        _refresh_summary(report)
+        for c in report["components"]:
+            fs = [f for f in report["findings"] if f["component"] == c["key"]]
+            if fs:
+                order = ["critical", "high", "medium", "low", "none", "unknown"]
+                c["max_severity"] = min((f["severity"] for f in fs), key=order.index)
+                c["max_risk"] = max(f["risk"] for f in fs)
+    return report
+
+
+def apply_to_bom(bom: dict, report: dict) -> dict:
+    """Record applied overrides in the CycloneDX document. `report` must already have been through apply()."""
+    by = {(f["purl"], f["id"]): f for f in report["findings"] if f.get("override")}
+    for v in bom.get("vulnerabilities", []):
+        f = next((by[(a["ref"], v["id"])] for a in v.get("affects", []) if (a["ref"], v["id"]) in by), None)
+        if not f:
+            continue
+        o = f["override"]
+        v["ratings"] = [{"source": {"name": "Manual override"}, "severity": o["severity"], "method": "other"},
+                        *v.get("ratings", [])]
+        note = (f"Severity set to {o['severity']} (was {f['original_severity']}) by {o['author']} until "
+                f"{o['expires']}: {o['reason']}")
+        analysis = v.setdefault("analysis", {"state": "in_triage"})
+        analysis["detail"] = f"{analysis.get('detail', '')} | {note}".strip(" |")
+        props = [p for p in v.get("properties", []) if p["name"] not in ("reachlight:risk:score", "reachlight:risk:priority")]
+        for name, value in (("risk:score", f["risk"]), ("risk:priority", f["priority"]),
+                            ("override:severity", o["severity"]), ("override:original-severity", f["original_severity"]),
+                            ("override:author", o["author"]), ("override:reason", o["reason"]),
+                            ("override:expires", o["expires"])):
+            props.append({"name": f"reachlight:{name}", "value": str(value)})
+        v["properties"] = props
+    return bom

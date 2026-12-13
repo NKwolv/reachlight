@@ -91,6 +91,11 @@ async function init() {
   $("#fGroup").addEventListener("input", renderFindings);
   $$("[data-goto]").forEach((b) => b.addEventListener("click", () => { showTab(b.dataset.goto); $(".tabs").scrollIntoView({ behavior: "smooth" }); }));
   $("#scanForm").addEventListener("submit", startScan);
+  $$("#viewNav [data-view]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
+  $("#skip").addEventListener("click", () => $("#main").focus());
+  $("#newCheck").addEventListener("click", () => { location.hash = ""; });
+  $("#printBtn").addEventListener("click", () => window.print());
+  document.addEventListener("click", (e) => { const m = $("#dlMenu"); if (m.open && (!m.contains(e.target) || e.target.closest("a"))) m.open = false; });
   $$(".try").forEach((b) => b.addEventListener("click", () => {
     $(`.seg button[data-kind="${b.dataset.kind}"]`).click();
     $(b.dataset.kind === "image" ? "#image" : "#repo").value = b.dataset.value;
@@ -100,7 +105,8 @@ async function init() {
     go.focus();
   }));
   $$(".tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
-  ["#fSearch", "#fPriority", "#fSeverity", "#fReach", "#fKev", "#fProd"].forEach((s) => $(s).addEventListener("input", renderFindings));
+  ["#fSearch", "#fKev", "#fProd"].forEach((s) => $(s).addEventListener("input", renderFindings));
+  initMultiSelects();
   ["#cSearch", "#cEco", "#cVuln", "#cDirect"].forEach((s) => $(s).addEventListener("input", renderComponents));
   $$("#findingsTable th[data-sort]").forEach((th) => th.addEventListener("click", () => {
     const k = th.dataset.sort;
@@ -113,10 +119,21 @@ async function init() {
   route();
 }
 
+function showView(name) {
+  $$("#viewNav [data-view]").forEach((b) => {
+    const on = b.dataset.view === name;
+    b.classList.toggle("active", on);
+    on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
+  });
+  $$(".view").forEach((v) => { v.hidden = v.id !== `view-${name}`; });
+  document.body.dataset.view = name;
+  window.scrollTo({ top: 0 });
+}
+
 function route() {
   const m = location.hash.match(/^#\/scan\/([0-9a-f]{32})$/);
   if (m) openScan(m[1]);
-  else { if (state.poll) clearTimeout(state.poll); $("#empty").hidden = false; $("#scanView").hidden = true; state.current = null; markActive(); }
+  else { document.body.classList.remove("viewing"); if (state.poll) clearTimeout(state.poll); $("#empty").hidden = false; $("#scanView").hidden = true; state.current = null; markActive(); }
 }
 
 // ---------------------------------------------------------------- history
@@ -138,10 +155,14 @@ async function loadHistory() {
         (s.by_priority.P1 ? `<span class="mini p1">${s.by_priority.P1} P1</span>` : "");
     } else if (j.status === "failed") stats = '<span class="mini p1">failed</span>';
     else stats = `<span class="mini">${esc(j.stage)} · ${j.progress}%</span>`;
-    return `<li data-id="${j.id}"><div class="repo"><span class="dot ${esc(j.status)}"></span>${j.kind === "image" ? icon("box", 'class="i kind-ic"') : ""}${esc(shortRepo(j.repo))}</div>
+    return `<li data-id="${j.id}" tabindex="0" role="button"><div class="repo"><span class="dot ${esc(j.status)}"></span>${j.kind === "image" ? icon("box", 'class="i kind-ic"') : ""}${esc(shortRepo(j.repo))}</div>
       <div class="meta">${esc(j.ref || "default branch")} · ${esc(ago(j.created))}</div><div class="stats">${stats}</div></li>`;
   }).join("");
-  $$("li[data-id]", ul).forEach((li) => li.addEventListener("click", () => { location.hash = `#/scan/${li.dataset.id}`; }));
+  $$("li[data-id]", ul).forEach((li) => {
+    const open = () => { location.hash = `#/scan/${li.dataset.id}`; };
+    li.addEventListener("click", open);
+    li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+  });
   markActive();
 }
 function markActive() { $$("#history li[data-id]").forEach((li) => li.classList.toggle("active", li.dataset.id === state.current)); }
@@ -195,7 +216,9 @@ function renderStepper(job) {
 async function openScan(id) {
   if (state.poll) clearTimeout(state.poll);
   if (state.current !== id) { state.report = null; state.open.clear(); }
+  if (state.current !== id) showView("summary");
   state.current = id; markActive();
+  document.body.classList.add("viewing");
   $("#empty").hidden = true; $("#scanView").hidden = false;
   let job;
   try { job = await api(`/api/scans/${id}`); } catch (e) { $("#scanErr").innerHTML = icon("alert") + esc(e.message); $("#scanErr").hidden = false; return; }
@@ -209,7 +232,7 @@ async function openScan(id) {
   state.job = job;
   $("#dlReport").setAttribute("download", `reachlight-report-${id.slice(0, 8)}.json`);
   const running = job.status === "queued" || job.status === "running";
-  $("#dlSbom").hidden = $("#dlReport").hidden = $("#dlSpdx").hidden = job.status !== "done";
+  $("#dlMenu").hidden = job.status !== "done";
   renderStepper(job);
   const doneOrFailed = job.status === "done";
   $("#stepper").hidden = doneOrFailed;
@@ -288,7 +311,7 @@ function renderVerdict() {
       <p class="v-sub">${plural(s.components, "open-source part")} checked · ${plural(s.unique_vulns, "known issue")}</p></div>
       ${total ? '<button type="button" class="btn v-btn">Show me what to fix</button>' : ""}`;
   const btn = $(".v-btn", v);
-  if (btn) btn.addEventListener("click", () => $("#lanes").scrollIntoView({ behavior: "smooth", block: "center" }));
+  if (btn) btn.addEventListener("click", () => showView("fix"));
 }
 
 function renderReport() {
@@ -325,8 +348,8 @@ function renderReport() {
   stack("#sevBar", "#sevLegend", SEV.map((k) => [cap(k), s.by_severity[k] || 0, SEVCOLOR[k]]));
   stack("#reachBar", "#reachLegend", Object.entries(REACH).map(([k, v]) => [v.label, s.by_reachability[k] || 0, v.color]));
   renderVerdict();
-  renderLanes();
   renderFixPlan();
+  renderSummary();
   renderMalBanner();
   $("#noteScanned").textContent = new Date(r.scanned_at).toLocaleString();
   $("#cntFindings").textContent = r.findings.length;
@@ -351,7 +374,8 @@ function stack(barSel, legSel, parts) {
 
 function goToPriority(p) {
   showTab("findings");
-  ["#fSearch", "#fPriority", "#fSeverity", "#fReach"].forEach((x) => { $(x).value = ""; });
+  $("#fSearch").value = "";
+  clearMultiSelects();
   $("#fKev").checked = $("#fProd").checked = false;
   $("#fGroup").checked = true;
   state.collapsed.delete(p);
@@ -381,36 +405,114 @@ function renderLanes() {
   $$("#lanes .lane").forEach((b) => b.addEventListener("click", () => goToPriority(b.dataset.p)));
 }
 
-function renderFixPlan() {
+function fixPlans() {
   const byComp = new Map();
   for (const f of state.report.findings) {
-    const e = byComp.get(f.component) || { name: f.component_name, ver: f.component_version, eco: f.ecosystem, fs: [] };
+    const e = byComp.get(f.component) || { key: f.component, name: f.component_name, ver: f.component_version, eco: f.ecosystem, direct: f.direct, fs: [] };
     e.fs.push(f);
     byComp.set(f.component, e);
   }
-  const plans = [...byComp.values()].map((e) => {
-    const fixes = e.fs.map((f) => f.recommended_version).filter(Boolean);
-    const target = fixes.sort(vcmp).at(-1) || null;
-    const cleared = target ? e.fs.filter((f) => f.recommended_version && vcmp(f.recommended_version, target) <= 0) : [];
+  return [...byComp.values()].map((e) => {
+    const target = e.fs.map((f) => f.recommended_version).filter(Boolean).sort(vcmp).at(-1) || null;
+    const cleared = target ? e.fs.filter((f) => f.recommended_version) : [];
     const open = e.fs.filter((f) => !cleared.includes(f));
     const best = e.fs.map((f) => f.priority).sort()[0];
-    return { ...e, target, cleared, open, best, malicious: e.fs.some((f) => f.malicious) };
+    const isMajor = !!(target && major(target) && major(e.ver) && major(target) !== major(e.ver));
+    return { ...e, target, cleared, open, best, isMajor, malicious: e.fs.some((f) => f.malicious) };
   }).sort((a, b) => a.best.localeCompare(b.best) || b.cleared.length - a.cleared.length || a.name.localeCompare(b.name));
+}
+const doneKey = (p) => `reachlight-done|${state.report.repo}|${p.key}|${p.target}`;
+
+function renderFixPlan() {
+  const plans = fixPlans();
   const count = (list) => ["P1", "P2", "P3", "P4"].map((p) => [p, list.filter((f) => f.priority === p).length]).filter(([, n]) => n)
     .map(([p, n]) => `<span class="prio-pill prio-${p}">${p}×${n}</span>`).join(" ");
-  const shown = plans.slice(0, 12);
-  $("#fixTable tbody").innerHTML = shown.map((pl) => `<tr>
+  $("#fixTable tbody").innerHTML = plans.map((pl, i) => {
+    const done = localStorage.getItem(doneKey(pl)) === "1";
+    const cmd = pl.target ? upgradeCommand({ component_name: pl.name, recommended_version: pl.target, ecosystem: pl.eco }) : null;
+    const change = pl.malicious ? '<b class="error">Remove it, or move to a clean version</b> ' : "";
+    return `<tr class="${done ? "done" : ""}">
+      <td><input type="checkbox" class="done-box" data-i="${i}" aria-label="Done: ${esc(pl.name)}" ${done ? "checked" : ""}></td>
       <td><span class="prio prio-${pl.best}">${pl.best}</span></td>
-      <td><span class="pkg">${esc(pl.name)}</span> <span class="ver">${esc(pl.ver || "")}</span>${pl.malicious ? '<span class="mal">MALICIOUS</span>' : ""}<div class="sub2">${esc(pl.eco)}</div></td>
-      <td>${pl.malicious ? '<b class="error">Remove, or upgrade to a clean version</b>' + (pl.target ? ` <span class="fix">→ ${esc(pl.target)}</span>` : "")
-        : pl.target ? `<span class="fix">→ ${esc(pl.target)}</span>${major(pl.target) && major(pl.ver) && major(pl.target) !== major(pl.ver) ? '<span class="tag warn-tag">major upgrade</span>' : ""}`
-        : '<span class="muted small">no fixed version published</span>'}</td>
+      <td><span class="pkg">${esc(pl.name)}</span> <span class="ver">${esc(pl.ver || "")}</span><div class="sub2">${esc(pl.eco)}${pl.direct === false ? " · indirect" : ""}</div></td>
+      <td>${change}${pl.target ? `<span class="fix">→ ${esc(pl.target)}</span>${pl.isMajor ? '<span class="tag warn-tag">major upgrade</span>' : ""}` : '<span class="muted small">no fixed version published</span>'}
+        ${cmd ? `<div class="cmd small-cmd"><code>${esc(cmd)}</code><button type="button" class="linkish copy" data-cmd="${esc(cmd)}">Copy</button></div>` : ""}</td>
       <td>${pl.cleared.length ? count(pl.cleared) : '<span class="muted">–</span>'}</td>
-      <td>${pl.open.length ? count(pl.open) + ' <span class="small muted">needs mitigation</span>' : '<span class="ok-text">none</span>'}</td></tr>`).join("")
-    || '<tr><td colspan="5" class="muted">No vulnerable components. Nothing to upgrade.</td></tr>';
-  $("#fixMore").textContent = plans.length > shown.length
-    ? `Showing the ${shown.length} most urgent of ${plans.length} packages to upgrade. The Vulnerabilities tab has the rest.`
-    : plans.length ? `${plans.length} package${plans.length === 1 ? "" : "s"} to upgrade. Upgrade targets come from advisory data; test before release.` : "";
+      <td>${pl.open.length ? count(pl.open) + ' <span class="small muted">needs mitigation</span>' : '<span class="ok-text">none</span>'}</td></tr>`;
+  }).join("") || '<tr><td colspan="6" class="muted">No vulnerable packages. Nothing to upgrade.</td></tr>';
+  const progress = () => {
+    const n = plans.filter((p) => localStorage.getItem(doneKey(p)) === "1").length;
+    $("#fixMore").textContent = plans.length ? `${n} of ${plans.length} packages ticked. A tick is a note for you; run a new check to confirm the fix.` : "";
+  };
+  progress();
+  $$("#fixTable .done-box").forEach((box) => box.addEventListener("change", () => {
+    const pl = plans[+box.dataset.i];
+    box.checked ? localStorage.setItem(doneKey(pl), "1") : localStorage.removeItem(doneKey(pl));
+    box.closest("tr").classList.toggle("done", box.checked);
+    progress();
+  }));
+  bindCopy($("#fixTable"));
+}
+
+function bindCopy(root) {
+  $$(".copy", root).forEach((b) => b.addEventListener("click", () => {
+    navigator.clipboard.writeText(b.dataset.cmd).then(() => { b.textContent = "Copied"; }).catch(() => { b.textContent = "Select and copy"; });
+  }));
+}
+
+// ---------------------------------------------------------------- summary view (plain language)
+const EXPOSURE = {
+  reachable: "Your code uses the vulnerable part.",
+  imported: "Your code loads this package.",
+  transitive: "It is pulled in by another package you use.",
+  unknown: "We could not check whether your code uses it.",
+  not_imported: "We found no use of it in your code.",
+  not_reachable: "Your code does not seem to call the vulnerable part.",
+};
+function likelihood(f) {
+  if (f.malicious) return "This package contains malicious code.";
+  if (f.kev) return "Attackers are exploiting this now.";
+  if (f.epss >= 0.3) return "Attackers are likely to target it.";
+  if (f.epss_percentile >= 0.9) return "More likely to be targeted than most flaws.";
+  return "";
+}
+
+function renderSummary() {
+  const plans = fixPlans();
+  const seen = new Set();
+  const top = state.report.findings.filter((f) => !seen.has(f.component) && seen.add(f.component)).slice(0, 3);
+  $("#topThree").innerHTML = top.map((f) => {
+    const pl = plans.find((p) => p.key === f.component);
+    const action = f.malicious ? "Remove it now." : pl?.target ? `Upgrade to ${pl.target}${pl.isMajor ? " (a major upgrade)" : ""}.` : "No fix is published yet.";
+    return `<li><span class="urg urg-${f.priority}">${esc(PRIO[f.priority].label)}</span>
+      <div><b>${esc(f.component_name)} ${esc(f.component_version || "")}</b>: ${esc(f.summary || f.id)}
+      <div class="say">${esc([likelihood(f), EXPOSURE[f.reachability?.state] || ""].filter(Boolean).join(" "))} <b>${esc(action)}</b></div>
+      <div class="small muted">${esc(f.id)} · ${esc(f.severity)} severity${f.epss != null ? ` · exploit probability ${pct(f.epss)}` : ""}</div></div></li>`;
+  }).join("") || '<li class="muted">No known vulnerabilities found. That is not a guarantee of safety.</li>';
+  const withFix = plans.filter((p) => p.target);
+  const majors = withFix.filter((p) => p.isMajor).length;
+  const urgent = plans.filter((p) => p.best === "P1").length;
+  const noFix = plans.length - withFix.length;
+  $("#effort").innerHTML = plans.length
+    ? `<div class="bignum">${withFix.length}</div><div>package upgrade${withFix.length === 1 ? "" : "s"}</div>
+       <ul class="facts"><li>${urgent} of them ${urgent === 1 ? "fixes" : "fix"} urgent issues</li><li>${majors} major upgrade${majors === 1 ? "" : "s"} (more testing)</li><li>${noFix} with no fix available</li></ul>`
+    : "<p>Nothing to do.</p>";
+  renderTrend();
+}
+
+async function renderTrend() {
+  const r = state.report, id = state.current;
+  const all = await api("/api/scans").catch(() => []);
+  if (id !== state.current) return;
+  const me = all.find((j) => j.id === id);
+  const prev = me && all.filter((j) => j.id !== id && j.status === "done" && j.summary && j.repo === me.repo && j.created < me.created)
+    .sort((a, b) => b.created - a.created)[0];
+  if (!prev) { $("#trend").innerHTML = '<p class="muted">This is the first check of this project.</p>'; return; }
+  const diff = r.summary.unique_vulns - prev.summary.unique_vulns;
+  const d1 = r.summary.by_priority.P1 - prev.summary.by_priority.P1;
+  const word = (n) => (n === 0 ? "no change" : n > 0 ? `${n} more` : `${-n} fewer`);
+  $("#trend").innerHTML = `<div class="bignum ${diff > 0 || d1 > 0 ? "up" : diff < 0 ? "down" : ""}">${diff > 0 ? "+" : ""}${diff}</div><div>known issues: ${word(diff)}</div>
+    <ul class="facts"><li>Urgent: ${word(d1)}</li><li>Compared with ${esc(new Date(prev.created * 1000).toLocaleString())}</li></ul>`;
 }
 
 function renderMalBanner() {
@@ -437,13 +539,37 @@ function sortVal(f, k) {
   return f[k] ?? "";
 }
 
+// ---------------------------------------------------------------- checkbox dropdowns
+const picked = (sel) => new Set($$(`${sel} input:checked`).map((i) => i.value));
+function labelMultiSelect(box) {
+  const on = $$("input:checked", box).map((i) => i.parentElement.textContent.trim());
+  $("summary span", box).textContent = !on.length ? box.dataset.label : on.length <= 2 ? on.join(", ") : `${on.length} selected`;
+  box.classList.toggle("active", on.length > 0);
+}
+function clearMultiSelects() {
+  $$(".multi").forEach((box) => { $$("input", box).forEach((i) => { i.checked = false; }); labelMultiSelect(box); });
+}
+function initMultiSelects() {
+  $$(".multi").forEach((box) => {
+    box.addEventListener("change", () => { labelMultiSelect(box); renderFindings(); });
+    $(".multi-clear", box).addEventListener("click", () => {
+      $$("input", box).forEach((i) => { i.checked = false; });
+      labelMultiSelect(box); renderFindings();
+    });
+    box.addEventListener("toggle", () => { if (box.open) $$(".multi").forEach((o) => { if (o !== box) o.open = false; }); });
+  });
+  // close on outside click or Escape
+  document.addEventListener("click", (e) => { $$(".multi[open]").forEach((b) => { if (!b.contains(e.target)) b.open = false; }); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") $$(".multi[open]").forEach((b) => { b.open = false; }); });
+}
+
 function renderFindings() {
   if (!state.report) return;
   const q = $("#fSearch").value.trim().toLowerCase();
-  const pr = $("#fPriority").value, sv = $("#fSeverity").value, rc = $("#fReach").value;
+  const pr = picked("#fPriority"), sv = picked("#fSeverity"), rc = picked("#fReach");
   const kev = $("#fKev").checked, prod = $("#fProd").checked;
   const rows = state.report.findings.filter((f) =>
-    (!pr || f.priority === pr) && (!sv || f.severity === sv) && (!rc || f.reachability?.state === rc) &&
+    (!pr.size || pr.has(f.priority)) && (!sv.size || sv.has(f.severity)) && (!rc.size || rc.has(f.reachability?.state)) &&
     (!kev || f.kev) && (!prod || !f.reachability?.test_only) &&
     (!q || [f.id, ...f.aliases, f.component_name, f.summary, ...(f.cwes || [])].join(" ").toLowerCase().includes(q)));
   const { key, dir } = state.sort;
@@ -454,7 +580,7 @@ function renderFindings() {
   });
   const tb = $("#findingsTable tbody");
   if ($("#fGroup").checked) {
-    const narrowed = q || pr || sv || rc || kev;  // when filtering, show every matching group expanded
+    const narrowed = q || pr.size || sv.size || rc.size || kev;  // when filtering, show every matching group expanded
     tb.innerHTML = ["P1", "P2", "P3", "P4"].map((p) => {
       const g = rows.filter((f) => f.priority === p);
       if (!g.length) return "";
@@ -475,6 +601,7 @@ function renderFindings() {
     state.collapsed.has(p) ? state.collapsed.delete(p) : state.collapsed.add(p);
     renderFindings();
   }));
+  bindFindingActions(tb);
   $$("tr.row", tb).forEach((tr) => tr.addEventListener("click", () => {
     const k = tr.dataset.k;
     state.open.has(k) ? state.open.delete(k) : state.open.add(k);
@@ -501,7 +628,7 @@ function findingRow(f) {
     <td><span class="vid">${esc(f.id)}</span>${f.kev ? '<span class="kev">KEV</span>' : ""}${f.malicious ? '<span class="mal">MALICIOUS</span>' : ""}${f.first_seen ? '<span class="tag">new</span>' : ""}<div class="summary">${esc(f.summary)}</div></td>
     <td><span class="pkg">${esc(f.component_name)}</span> <span class="ver">${esc(f.component_version || "")}</span>
       <div class="sub2">${esc(f.ecosystem)} · ${f.direct ? "direct" : f.direct === false ? "transitive" : "–"}${f.dev ? " · dev" : ""}</div></td>
-    <td><span class="badge sev-${esc(f.severity)}">${esc(f.severity)}</span><div class="risk">${f.cvss_score != null ? "CVSS " + f.cvss_score : ""}</div></td>
+    <td><span class="badge sev-${esc(f.severity)}">${esc(f.severity)}</span><div class="risk">${f.override ? `was ${esc(f.original_severity)} · edited` : f.cvss_score != null ? "CVSS " + f.cvss_score : ""}</div></td>
     <td>${epss}</td>
     <td>${reachChip(r)}${r.test_only ? '<span class="tag">tests only</span>' : ""}<div class="risk">${esc(r.confidence || "")} confidence</div></td>
     <td>${fix}</td></tr>`;
@@ -531,7 +658,8 @@ function findingDetail(f) {
   const fixedIn = (f.fixed_versions || []).join(", ") || (f.fixed_commits?.length ? "upstream commit " + f.fixed_commits[0].slice(0, 12) : "no fix published");
   return `<div class="grid2"><div>
       <div class="dcard"><h4>${icon("bug")}Description</h4><div class="desc">${esc(f.details || f.summary || "No description.")}</div></div>
-      <div class="dcard"><h4>${icon("file")}References</h4><ul class="refs">${(f.references || []).slice(0, 10).map((x) => `<li><a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.url)}</a></li>`).join("")}
+      ${upgradeCard(f)}
+      <div class="dcard"><h4>${icon("file")}Advisories &amp; fix sources</h4><ul class="refs">${sortedRefs(f).map((x) => `<li><span class="reftype ${x.kind[1]}">${x.kind[0]}</span><a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.url)}</a></li>`).join("")}
         ${f.osv_ids && f.osv_ids.length ? `<li><a href="https://osv.dev/vulnerability/${encodeURIComponent(f.osv_ids[0])}" target="_blank" rel="noopener noreferrer">osv.dev/${esc(f.osv_ids[0])}</a></li>` : ""}</ul>
         ${f.match ? `<p class="small muted" style="margin:8px 0 0">Source: NVD · ${esc(f.match)}</p>` : ""}</div>
     </div><div>
@@ -542,6 +670,7 @@ function findingDetail(f) {
         ${syms.length ? `<dt>Vuln symbols</dt><dd class="mono small">${esc(syms.join(", "))}${syms.some((s) => s.endsWith("*")) ? '<div class="muted">* parsed from advisory text</div>' : ""}</dd>` : ""}</dl>
         ${ev ? `<h4 style="margin-top:12px">${icon("code")}Evidence</h4>` + ev : ""}</div>
       ${aiHtml}
+      ${overrideCard(f)}
       <div class="dcard"><h4>${icon("gauge")}Scoring</h4>
         <dl class="kv"><dt>Priority</dt><dd><span class="prio prio-${f.priority}">${f.priority}</span> <span class="small muted">risk ${f.risk} / 100</span></dd>
         <dt>EPSS</dt><dd>${epssBlock}</dd>
@@ -587,3 +716,89 @@ function renderExcluded() {
 }
 
 init();
+
+// ---------------------------------------------------------------- fix sources and upgrade command
+const REF_KINDS = { fix: ["Fix", "k-fix"], notes: ["Release notes", "k-notes"], advisory: ["Advisory", "k-adv"], other: ["Info", "k-info"] };
+function refKind(x) {
+  const u = x.url || "";
+  if (x.type === "FIX" || /\/(commit|commits|pull|merge_requests)\//.test(u)) return "fix";
+  if (/\/releases(\/|$)|changelog|release[-_]?notes|\/CHANGES/i.test(u)) return "notes";
+  if (x.type === "ADVISORY" || /advisor|nvd\.nist\.gov|\/GHSA-|security/i.test(u)) return "advisory";
+  return "other";
+}
+function sortedRefs(f) {
+  const order = ["fix", "notes", "advisory", "other"];
+  return (f.references || []).map((x) => ({ url: x.url, k: refKind(x) }))
+    .sort((a, b) => order.indexOf(a.k) - order.indexOf(b.k)).slice(0, 12).map((x) => ({ url: x.url, kind: REF_KINDS[x.k] }));
+}
+// Package names and versions come from the scanned repository, so only plain ones go into a command.
+function upgradeCommand(f) {
+  const name = f.component_name || "", v = f.recommended_version || "";
+  if (!v || !/^[A-Za-z0-9@][A-Za-z0-9@._\/:-]*$/.test(name) || !/^[A-Za-z0-9][A-Za-z0-9._+:~-]*$/.test(v)) return null;
+  const eco = (f.ecosystem || "").split(":")[0];
+  const [group, artifact] = name.split(":");
+  return {
+    PyPI: `pip install "${name}==${v}"`, npm: `npm install ${name}@${v}`, Go: `go get ${name}@${v}`,
+    "crates.io": `cargo update -p ${name} --precise ${v}`, RubyGems: `bundle update ${name}`,
+    Packagist: `composer require "${name}:^${v}"`, NuGet: `dotnet add package ${name} --version ${v}`,
+    Pub: `dart pub add "${name}:^${v}"`, Hex: `{:${name}, "~> ${v}"}`,
+    Maven: `<dependency><groupId>${group}</groupId><artifactId>${artifact || ""}</artifactId><version>${v}</version></dependency>`,
+    Alpine: `apk add "${name}>=${v}"`, Debian: `apt-get install ${name}=${v}`, Ubuntu: `apt-get install ${name}=${v}`,
+  }[eco] || null;
+}
+function upgradeCard(f) {
+  // target the version that clears every fixable finding on this package, not just this one
+  const target = state.report.findings.filter((x) => x.component === f.component && x.recommended_version)
+    .map((x) => x.recommended_version).sort(vcmp).at(-1) || f.recommended_version;
+  const cmd = upgradeCommand({ ...f, recommended_version: target });
+  if (!cmd) return "";
+  const note = f.direct === false ? "This is an indirect dependency. Prefer upgrading the package that brings it in, or pin it (npm overrides, constraints file)."
+    : f.ecosystem === "RubyGems" ? "Check the Gemfile allows the fixed version." : "Run your tests afterwards.";
+  const more = target !== f.recommended_version ? ` This finding needs only ${f.recommended_version}; ${target} also clears the other findings on this package.` : "";
+  return `<div class="dcard"><h4>${icon("download")}Upgrade to ${esc(target)}</h4>
+    <div class="cmd"><code>${esc(cmd)}</code><button type="button" class="btn btn-ghost copy" data-cmd="${esc(cmd)}">Copy</button></div>
+    <p class="small muted" style="margin:8px 0 0">${esc(note + more)}</p></div>`;
+}
+
+// ---------------------------------------------------------------- severity override
+function overrideCard(f) {
+  const head = `<div class="dcard override"><h4>${icon("sliders")}Change severity</h4>`;
+  if (f.malicious) return head + '<p class="small muted" style="margin:0">Malicious packages cannot be downgraded. Remove the package.</p></div>';
+  const key = `data-k="${esc(rowKey(f))}"`;
+  const author = esc(localStorage.getItem("reachlight-author") || "");
+  if (f.override) {
+    const o = f.override;
+    return head + `<p style="margin:0 0 8px"><b>${esc(o.severity)}</b> instead of ${esc(f.original_severity)} (priority ${esc(f.original_priority)} → ${esc(f.priority)})<br>
+      <span class="small muted">by ${esc(o.author)} on ${esc(o.created.slice(0, 10))}, expires ${esc(o.expires)}</span><br>${esc(o.reason)}</p>
+      <form class="ovr" ${key}><input name="author" placeholder="Your name" value="${author}" required maxlength="80">
+      <button type="submit" class="btn btn-danger" name="remove">Remove override</button><span class="error small"></span></form></div>`;
+  }
+  const max = new Date(Date.now() + 90 * 864e5).toISOString().slice(0, 10);
+  return head + `${f.override_expired ? `<p class="small error">An earlier override expired on ${esc(f.override_expired.expires)}.</p>` : ""}
+    <form class="ovr" ${key}>
+      <select name="severity" aria-label="New severity" required><option value="">New severity…</option>${["critical", "high", "medium", "low"].filter((s) => s !== f.severity).map((s) => `<option value="${s}">${cap(s)}</option>`).join("")}</select>
+      <textarea name="reason" rows="2" minlength="10" maxlength="1000" required placeholder="Why? e.g. the vulnerable endpoint is blocked at the gateway"></textarea>
+      <input name="author" placeholder="Your name" value="${author}" required maxlength="80">
+      <label class="small muted">Expires <input type="date" name="expires" value="${max}" required></label>
+      <button type="submit" class="btn btn-primary">Save override</button><span class="error small"></span>
+    </form><p class="small muted" style="margin:8px 0 0">The original severity stays on record. Known-exploited (KEV) findings can stay high priority.</p></div>`;
+}
+function bindFindingActions(tb) {
+  $$(".copy", tb).forEach((b) => b.addEventListener("click", () => {
+    navigator.clipboard.writeText(b.dataset.cmd).then(() => { b.textContent = "Copied"; }).catch(() => { b.textContent = "Select and copy"; });
+  }));
+  $$("form.ovr", tb).forEach((form) => form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const f = state.report.findings.find((x) => rowKey(x) === form.dataset.k);
+    const data = Object.fromEntries(new FormData(form));
+    const body = { ...data, component: f.component, advisory: f.id, remove: !!f.override };
+    try {
+      await api(`/api/scans/${state.current}/override`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      localStorage.setItem("reachlight-author", data.author);
+      state.report = await api(`/api/scans/${state.current}/report`);
+      state.open.add(form.dataset.k);
+      renderReport();
+      loadHistory();
+    } catch (e) { $(".error.small", form).textContent = e.message; }
+  }));
+}

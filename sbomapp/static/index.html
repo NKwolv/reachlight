@@ -37,6 +37,7 @@
   <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
 </svg>
 
+<button type="button" id="skip" class="skip">Skip to content</button>
 <header class="topbar">
   <div class="brand">
     <div class="logo"><svg viewBox="0 0 24 24"><path d="M5 19 12 4l7 15"/><path d="M8 13h8"/></svg></div>
@@ -52,6 +53,14 @@
 
 <div class="layout">
   <aside class="side">
+    <nav id="viewNav" class="card sidenav" aria-label="Results">
+      <button id="newCheck" class="btn btn-primary" type="button"><svg class="i"><use href="#i-scan"/></svg>New check</button>
+      <div class="navlist">
+        <button type="button" data-view="summary" class="active" aria-current="page"><svg class="i"><use href="#i-shield"/></svg><span><b>Summary</b><small>Can we ship?</small></span></button>
+        <button type="button" data-view="fix"><svg class="i"><use href="#i-download"/></svg><span><b>Fix</b><small>What to change</small></span></button>
+        <button type="button" data-view="investigate"><svg class="i"><use href="#i-target"/></svg><span><b>Investigate</b><small>Is it real?</small></span></button>
+      </div>
+    </nav>
     <form id="scanForm" class="card" autocomplete="off">
       <div class="card-title"><svg class="i"><use href="#i-scan"/></svg>Check a project</div>
       <div class="seg" role="tablist">
@@ -110,13 +119,13 @@
       <p id="formErr" class="error small" hidden></p>
     </form>
 
-    <div class="card">
+    <div class="card histcard">
       <div class="card-title"><svg class="i"><use href="#i-history"/></svg>Your recent checks</div>
       <ul id="history" class="history"><li class="empty-hist">Nothing here yet. Your checks show up after the first one.</li></ul>
     </div>
   </aside>
 
-  <main id="main">
+  <main id="main" tabindex="-1">
     <section id="empty" class="fade-in">
       <div class="hero">
         <span class="eyebrow"><svg class="i" style="width:14px;height:14px"><use href="#i-beam"/></svg>Reachlight</span>
@@ -159,9 +168,13 @@
           <div style="min-width:0"><h1 id="scanTitle"></h1><div id="scanMeta" class="chips"></div></div>
         </div>
         <div class="actions">
-          <a id="dlSbom" class="btn btn-primary" href="#"><svg class="i"><use href="#i-download"/></svg>CycloneDX SBOM</a>
-          <a id="dlSpdx" class="btn btn-ghost" href="#"><svg class="i"><use href="#i-file"/></svg>SPDX</a>
-          <a id="dlReport" class="btn btn-ghost" href="#"><svg class="i"><use href="#i-file"/></svg>Report JSON</a>
+          <details id="dlMenu" class="dlmenu"><summary class="btn btn-primary"><svg class="i"><use href="#i-download"/></svg>Download<svg class="i"><use href="#i-chev"/></svg></summary>
+            <div class="dlmenu-list">
+              <a id="dlSbom" href="#">CycloneDX SBOM</a>
+              <a id="dlSpdx" href="#">SPDX</a>
+              <a id="dlReport" href="#">Report JSON</a>
+            </div>
+          </details>
           <button id="delScan" class="btn btn-danger" type="button" title="Delete scan"><svg class="i"><use href="#i-trash"/></svg></button>
         </div>
       </div>
@@ -175,64 +188,31 @@
       <div id="scanErr" class="alert" hidden></div>
 
       <div id="results" hidden class="fade-in">
-        <div id="verdict" class="verdict"></div>
-        <div id="malBanner" class="banner danger" hidden></div>
 
-        <section class="block">
-          <div class="block-h">
-            <h2><svg class="i"><use href="#i-target"/></svg>Action plan</h2>
-            <span class="block-sub">Findings grouped by priority. Priority combines severity, exploit likelihood (EPSS), CISA KEV and reachability.</span>
-            <button type="button" class="linkish" data-goto="sources">How priority works</button>
+        <div id="view-summary" class="view">
+          <div id="verdict" class="verdict"></div>
+          <div id="malBanner" class="banner danger" hidden></div>
+          <div class="card"><h3 class="card-sub">Biggest risks</h3><ol id="topThree" class="topthree"></ol></div>
+          <div class="sumrow">
+            <div class="card"><h3 class="card-sub">Work needed</h3><div id="effort"></div></div>
+            <div class="card"><h3 class="card-sub">Since the last check</h3><div id="trend"></div></div>
           </div>
-          <div class="lanes" id="lanes"></div>
-        </section>
+          <p class="sum-actions"><button type="button" class="btn btn-ghost" id="printBtn"><svg class="i"><use href="#i-file"/></svg>Print or save as PDF</button>
+            <span class="small muted">Automated result from public data. It can be incomplete or wrong.</span></p>
+        </div>
 
-        <div id="alertsBox" class="card alerts" hidden><h3 class="card-sub">Alerts since the scan</h3><ul id="alertsList" class="alert-list"></ul></div>
-
-        <section class="block">
-          <div class="block-h">
-            <h2><svg class="i"><use href="#i-download"/></svg>Fix plan</h2>
-            <span class="block-sub">Upgrades ordered by the most urgent finding they clear. Check release notes: some are major-version upgrades.</span>
-          </div>
+        <div id="view-fix" class="view" hidden>
+          <p class="view-intro">One upgrade per package, most urgent first. Tick a row when you have made the change; ticks are saved in this browser only. Run your tests after upgrading.</p>
           <div class="card fixplan">
             <div class="tablewrap flat"><table class="grid" id="fixTable">
-              <thead><tr><th>Priority</th><th>Package</th><th>Upgrade to</th><th>Clears</th><th title="Findings the upgrade does not fix (no fixed version published yet)">Still open</th></tr></thead><tbody></tbody>
+              <thead><tr><th>Done</th><th>Priority</th><th>Package</th><th>Change</th><th>Clears</th><th title="Findings the upgrade does not fix">Still open</th></tr></thead><tbody></tbody>
             </table></div>
             <div id="fixMore" class="small muted fix-foot"></div>
           </div>
-        </section>
-
-        <section class="block">
-          <div class="block-h"><h2><svg class="i"><use href="#i-gauge"/></svg>Overview</h2></div>
-          <div class="tiles" id="tiles"></div>
-          <div class="charts two">
-            <div class="card"><h3 class="card-sub">Findings by severity</h3><div id="sevBar" class="stack"></div><div id="sevLegend" class="legend"></div></div>
-            <div class="card"><h3 class="card-sub">Findings by reachability</h3><div id="reachBar" class="stack"></div><div id="reachLegend" class="legend"></div>
-              <div class="chart-foot">Darker = more exposed. Grey = not analysable (e.g. OS packages, no source).</div></div>
-          </div>
-        </section>
-
-        <div class="monitor card" id="monitorBar">
-          <div class="mon-left"><span class="mon-ic"><svg class="i"><use href="#i-history"/></svg></span>
-            <div><div class="mon-title">Continuous monitoring</div><div id="monText" class="small muted"></div></div></div>
-          <button type="button" id="recheckBtn" class="btn btn-ghost"><svg class="i"><use href="#i-scan"/></svg>Re-check now</button>
         </div>
 
-        <details class="card notes" id="notes">
-          <summary><svg class="i"><use href="#i-alert"/></svg><b>How to read these results</b><span class="muted small">Scope, data sources and limits. Read before acting on a finding.</span><svg class="i chev"><use href="#i-chev"/></svg></summary>
-          <ul>
-            <li><b>Scope.</b> Only third-party open-source components are listed. First-party code, non-registry sources, non-OSS licences and (by default) dev-only dependencies are left out; see the <i>Excluded</i> tab for each reason.</li>
-            <li><b>Data freshness.</b> Vulnerabilities come from OSV.dev and NVD, exploit data from FIRST EPSS and CISA KEV, as of <span id="noteScanned"></span>. Lookups are cached for up to 24 hours. New advisories appear every day, so use <i>Re-check now</i> for current data.</li>
-            <li><b>Priority is a triage aid.</b> P1–P4 come from a documented formula (<i>Sources &amp; method</i> tab), not from knowledge of your deployment. Exposure, compensating controls and business impact can raise or lower the real urgency.</li>
-            <li><b>EPSS</b> is the probability that a CVE sees exploitation activity anywhere in the next 30 days. It is not specific to your application. The repository-level figure assumes the CVEs are independent.</li>
-            <li><b>Reachability is evidence, not proof.</b> Python (AST) and Go (govulncheck) calls are resolved precisely. Other languages use import and symbol heuristics. <i>Not imported</i> and <i>Not reachable</i> mean no evidence was found: dynamic loading, reflection, plugins and build tooling can still use a package.</li>
-            <li><b>AI verdicts</b> (marked <span class="ai">AI</span>) are model-generated and can be wrong. Check the call path and evidence before you de-prioritise a finding.</li>
-            <li><b>No finding does not mean safe.</b> Unpublished vulnerabilities, unidentified binaries, modified vendored code and unpinned versions can hide risk.</li>
-            <li><b>Licences</b> are classified automatically for the OSS-only filter. This is not legal advice.</li>
-            <li><b>Confidential.</b> This report and the SBOM downloads list exploitable weaknesses. Share them only with people who need them.</li>
-          </ul>
-        </details>
-
+        <div id="view-investigate" class="view" hidden>
+        <div id="alertsBox" class="card alerts" hidden><h3 class="card-sub">Alerts since the scan</h3><ul id="alertsList" class="alert-list"></ul></div>
         <nav class="tabs">
           <button data-tab="findings" class="active">Vulnerabilities <span id="cntFindings" class="count"></span></button>
           <button data-tab="components">Components <span id="cntComponents" class="count"></span></button>
@@ -243,9 +223,9 @@
         <div id="tab-findings" class="tab">
           <div class="filters">
             <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="fSearch" type="search" placeholder="Search CVE, package, CWE, summary…"></div>
-            <select id="fPriority"><option value="">All priorities</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option></select>
-            <select id="fSeverity"><option value="">All severities</option><option>critical</option><option>high</option><option>medium</option><option>low</option><option>unknown</option></select>
-            <select id="fReach"><option value="">All reachability</option><option value="reachable">Reachable</option><option value="imported">Imported</option><option value="transitive">Transitive</option><option value="unknown">Unknown</option><option value="not_imported">Not imported</option><option value="not_reachable">Not reachable</option></select>
+            <details class="multi" id="fPriority" data-label="All priorities"><summary><span>All priorities</span></summary><div class="multi-menu"><label><input type="checkbox" value="P1">P1</label><label><input type="checkbox" value="P2">P2</label><label><input type="checkbox" value="P3">P3</label><label><input type="checkbox" value="P4">P4</label><button type="button" class="linkish multi-clear">Clear</button></div></details>
+            <details class="multi" id="fSeverity" data-label="All severities"><summary><span>All severities</span></summary><div class="multi-menu"><label><input type="checkbox" value="critical">Critical</label><label><input type="checkbox" value="high">High</label><label><input type="checkbox" value="medium">Medium</label><label><input type="checkbox" value="low">Low</label><label><input type="checkbox" value="unknown">Unknown</label><button type="button" class="linkish multi-clear">Clear</button></div></details>
+            <details class="multi" id="fReach" data-label="All reachability"><summary><span>All reachability</span></summary><div class="multi-menu"><label><input type="checkbox" value="reachable">Reachable</label><label><input type="checkbox" value="imported">Imported</label><label><input type="checkbox" value="transitive">Transitive</label><label><input type="checkbox" value="unknown">Unknown</label><label><input type="checkbox" value="not_imported">Not imported</label><label><input type="checkbox" value="not_reachable">Not reachable</label><button type="button" class="linkish multi-clear">Clear</button></div></details>
             <label class="chk"><input type="checkbox" id="fKev">KEV only</label>
             <label class="chk"><input type="checkbox" id="fProd">Hide test-only</label>
             <label class="chk"><input type="checkbox" id="fGroup" checked>Group by priority</label>
@@ -296,6 +276,39 @@
               CISA KEV entries are floored at 90 when live (55 otherwise). <b>P1</b> ≥ 70 · <b>P2</b> ≥ 45 · <b>P3</b> ≥ 20 · else <b>P4</b>.</p>
             <p>Exploit probability = <code>1 − ∏(1 − EPSSᵢ)</code> over unique vulnerabilities: the chance that at least one is exploited in the wild within 30 days, assuming independence.</p>
           </div>
+        </div>
+
+        <details class="card notes">
+          <summary><svg class="i"><use href="#i-gauge"/></svg><b>Charts and totals</b><span class="muted small">Counts by severity and reachability.</span><svg class="i chev"><use href="#i-chev"/></svg></summary>
+          <div class="notes-body">
+          <div class="tiles" id="tiles"></div>
+          <div class="charts two">
+            <div class="card"><h3 class="card-sub">Findings by severity</h3><div id="sevBar" class="stack"></div><div id="sevLegend" class="legend"></div></div>
+            <div class="card"><h3 class="card-sub">Findings by reachability</h3><div id="reachBar" class="stack"></div><div id="reachLegend" class="legend"></div>
+              <div class="chart-foot">Darker = more exposed. Grey = not analysable (e.g. OS packages, no source).</div></div>
+          </div>
+          </div>
+        </details>
+        <div class="monitor card" id="monitorBar">
+          <div class="mon-left"><span class="mon-ic"><svg class="i"><use href="#i-history"/></svg></span>
+            <div><div class="mon-title">Continuous monitoring</div><div id="monText" class="small muted"></div></div></div>
+          <button type="button" id="recheckBtn" class="btn btn-ghost"><svg class="i"><use href="#i-scan"/></svg>Re-check now</button>
+        </div>
+
+        <details class="card notes" id="notes">
+          <summary><svg class="i"><use href="#i-alert"/></svg><b>How to read these results</b><span class="muted small">Scope, data sources and limits. Read before acting on a finding.</span><svg class="i chev"><use href="#i-chev"/></svg></summary>
+          <ul>
+            <li><b>Scope.</b> Only third-party open-source components are listed. First-party code, non-registry sources, non-OSS licences and (by default) dev-only dependencies are left out; see the <i>Excluded</i> tab for each reason.</li>
+            <li><b>Data freshness.</b> Vulnerabilities come from OSV.dev and NVD, exploit data from FIRST EPSS and CISA KEV, as of <span id="noteScanned"></span>. Lookups are cached for up to 24 hours. New advisories appear every day, so use <i>Re-check now</i> for current data.</li>
+            <li><b>Priority is a triage aid.</b> P1–P4 come from a documented formula (<i>Sources &amp; method</i> tab), not from knowledge of your deployment. Exposure, compensating controls and business impact can raise or lower the real urgency.</li>
+            <li><b>EPSS</b> is the probability that a CVE sees exploitation activity anywhere in the next 30 days. It is not specific to your application. The repository-level figure assumes the CVEs are independent.</li>
+            <li><b>Reachability is evidence, not proof.</b> Python (AST) and Go (govulncheck) calls are resolved precisely. Other languages use import and symbol heuristics. <i>Not imported</i> and <i>Not reachable</i> mean no evidence was found: dynamic loading, reflection, plugins and build tooling can still use a package.</li>
+            <li><b>AI verdicts</b> (marked <span class="ai">AI</span>) are model-generated and can be wrong. Check the call path and evidence before you de-prioritise a finding.</li>
+            <li><b>No finding does not mean safe.</b> Unpublished vulnerabilities, unidentified binaries, modified vendored code and unpinned versions can hide risk.</li>
+            <li><b>Licences</b> are classified automatically for the OSS-only filter. This is not legal advice.</li>
+            <li><b>Confidential.</b> This report and the SBOM downloads list exploitable weaknesses. Share them only with people who need them.</li>
+          </ul>
+        </details>
         </div>
       </div>
     </section>

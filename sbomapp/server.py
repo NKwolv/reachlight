@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import __version__, ai_agent
 from .clone import CloneError, normalize_repo_url
-from . import monitor
+from . import monitor, overrides
 from .exports import to_spdx
 from .pipeline import run_scan
 from .util import DATA_DIR
@@ -175,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not rf.exists():
                     return self._err(404, "not ready")
                 safe = re.sub(r"[^\w.-]", "_", job["repo"].rstrip("/").split("/")[-1])
-                return self._send(200, json.dumps(to_spdx(json.loads(rf.read_text("utf-8"))), indent=2).encode(), "application/json",
+                return self._send(200, json.dumps(to_spdx(overrides.apply(json.loads(rf.read_text("utf-8")))), indent=2).encode(), "application/json",
                                   {"Content-Disposition": f'attachment; filename="{safe}-{(job.get("commit") or "")[:8]}.spdx.json"'})
             fname = "report.json" if sub == "/report" else "sbom.cdx.json"
             f = SCANS / job["id"] / fname
@@ -185,7 +185,11 @@ class Handler(BaseHTTPRequestHandler):
             if sub == "/sbom":
                 safe = re.sub(r"[^\w.-]", "_", job["repo"].rstrip("/").split("/")[-1])
                 extra["Content-Disposition"] = f'attachment; filename="{safe}-{(job.get("commit") or "")[:8]}.cdx.json"'
-            return self._send(200, f.read_bytes(), "application/json", extra)
+            if sub == "/report":
+                return self._send(200, overrides.apply(json.loads(f.read_text("utf-8"))), "application/json", extra)
+            report = overrides.apply(json.loads((f.parent / "report.json").read_text("utf-8")))
+            bom = overrides.apply_to_bom(json.loads(f.read_text("utf-8")), report)
+            return self._send(200, json.dumps(bom, indent=2).encode(), "application/json", extra)
         self._err(404, "not found")
 
     def do_POST(self):
@@ -202,6 +206,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(409, "already checking")
             threading.Thread(target=_recheck, args=(job,), daemon=True).start()
             return self._send(202, {"id": job["id"], "checking": True})
+        om = re.fullmatch(r"/api/scans/([0-9a-f]{32})/override", self.path)
+        if om:
+            return self._override(om.group(1))
         if self.path != "/api/scans":
             return self._err(404, "not found")
         try:
@@ -258,6 +265,26 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass
         self._send(200, {"deleted": job["id"]})
+
+    def _override(self, jid):
+        job = _jobs.get(jid)
+        rf = SCANS / jid / "report.json"
+        if not job or not rf.exists():
+            return self._err(404, "no finished scan with that id")
+        try:
+            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536)) or b"{}")
+            text = {k: str(body.get(k) or "") for k in ("component", "advisory", "severity", "reason", "author", "expires")}
+            report = json.loads(rf.read_text("utf-8"))
+            if body.get("remove"):
+                overrides.remove_override(report, text["component"], text["advisory"], text["author"])
+            else:
+                overrides.set_override(report, text["component"], text["advisory"], text["severity"], text["reason"],
+                                       text["author"], text["expires"])
+        except (ValueError, KeyError, AttributeError) as e:
+            return self._err(400, str(e))
+        job["summary"] = overrides.apply(report)["summary"]
+        _save_meta(job)
+        self._send(200, {"ok": True})
 
     def _static(self, name):
         f = (STATIC / name).resolve()
