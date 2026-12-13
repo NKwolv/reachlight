@@ -646,3 +646,4 @@ button:focus-visible, a:focus-visible, summary:focus-visible, li[tabindex]:focus
 .panel .grid2 { grid-template-columns: minmax(0, 1fr); }
 .panel .grid2 > * { min-width: 0; }
 .panel-body { overflow-wrap: anywhere; }
+.atype.severity_changed { background: var(--crit); } .atype.fix_changed { background: var(--sky); } .atype.withdrawn { background: var(--none); }

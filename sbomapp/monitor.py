@@ -5,6 +5,9 @@ and raise alerts for what changed since the scan:
   new_vulnerability     - a newly published advisory now affects a component
   now_known_exploited   - a finding was added to the CISA KEV catalogue
   epss_increase         - EPSS rose by >= 0.10, or crossed the 90th percentile
+  severity_changed      - the publisher raised or lowered the severity
+  fix_changed           - the recommended fixed version changed
+  withdrawn             - the advisory was withdrawn or no longer covers this version (kept in report["withdrawn"])
 The report is updated in place (new findings inherit the component's reachability) and alerts are appended.
 
 Dependency-Track: set DTRACK_URL and DTRACK_API_KEY to upload every finished SBOM (project auto-created).
@@ -17,6 +20,8 @@ import os
 import time
 from datetime import datetime, timezone
 
+from . import recheck as rc
+from .nvd import nvd_findings
 from .parsers import Component
 from .util import HttpError, http_json
 from .vulns import build_findings, fetch_records, fill_severity_from_cves, load_epss, load_kev, query_osv
@@ -34,6 +39,8 @@ def _components(report):
             comp.extra["osv_commit"] = c["commit"]
         if c.get("os_package"):
             comp.extra.update(os_package=True, osv=c.get("osv", True))
+        if c.get("cpe"):
+            comp.extra["cpe"] = c["cpe"]
         comps[c["key"]] = comp
     return comps
 
@@ -48,9 +55,33 @@ def recheck(report: dict, log=lambda m: None) -> list[dict]:
     fill_severity_from_cves(fresh, log)
     from .supplychain import mark_malicious
     mark_malicious(comps, fresh, log)
+    if report.get("options", {}).get("nvd_lookup", True) is not False:
+        nvd_findings(list(comps.values()), fresh, log)
     existing = {(f["component"], f["id"]): f for f in report["findings"]}
     existing_alias = {(f["component"], a) for f in report["findings"] for a in f.get("aliases", [])}
     alerts, now = [], _now()
+
+    # Withdrawals first. If nothing at all came back for a report full of findings, distrust the answer.
+    had_osv = sum(1 for f in report["findings"] if f.get("osv_ids"))
+    if ids or had_osv < 5:
+        remaining = []
+        for f in report["findings"]:
+            why = rc.is_withdrawn(f, comps[f["component"]], ids.get(f["component"], []), recs)
+            if why:
+                report.setdefault("withdrawn", []).append({**f, "withdrawn_at": now, "withdrawn_reason": why})
+                alerts.append({"type": "withdrawn", "id": f["id"], "package": f["component_name"], "at": now,
+                               "detail": why})
+            else:
+                remaining.append(f)
+        report["findings"] = remaining
+    else:
+        log("Re-check: OSV returned nothing at all; keeping existing findings")
+    for f in report["findings"]:
+        new = rc.match(f, fresh.get(f["component"], []))
+        if new and rc.complete(f, new, recs):
+            alerts += rc.update_published(f, new, now)
+    existing = {(f["component"], f["id"]): f for f in report["findings"]}
+    existing_alias = {(f["component"], a) for f in report["findings"] for a in f.get("aliases", [])}
 
     new_findings = []
     for k, fs in fresh.items():
@@ -116,8 +147,12 @@ def _refresh_summary(report):
     counts = {}
     for f in fs:
         counts[f["component"]] = counts.get(f["component"], 0) + 1
+    order = ["critical", "high", "medium", "low", "none", "unknown"]
     for c in report["components"]:
         c["vuln_count"] = counts.get(c["key"], 0)
+        mine = [f for f in fs if f["component"] == c["key"]]
+        c["max_severity"] = min((f["severity"] for f in mine), key=order.index) if mine else None
+        c["max_risk"] = max((f.get("risk", 0) for f in mine), default=None)
 
 
 def dtrack_configured() -> bool:

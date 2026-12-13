@@ -69,7 +69,8 @@ def set_override(report: dict, component_key: str, advisory: str, severity: str,
         raise OverrideError("choose an expiry date")
     if not date.today() < until <= date.today() + timedelta(days=MAX_DAYS):
         raise OverrideError(f"expiry must be in the future and within {MAX_DAYS} days")
-    entry = {"severity": severity, "reason": reason, "author": author, "expires": until.isoformat(), "created": _now()}
+    entry = {"severity": severity, "reason": reason, "author": author, "expires": until.isoformat(), "created": _now(),
+             "published": f["severity"]}
     with _lock:
         d = _load()
         d["active"][_key(report["repo"], component_key, advisory)] = entry
@@ -107,6 +108,8 @@ def apply(report: dict) -> dict:
             continue
         f["original_severity"], f["original_risk"], f["original_priority"] = f["severity"], f["risk"], f["priority"]
         f["override"] = o
+        if o.get("published") and o["published"] != f["severity"]:
+            f["override_stale"] = True  # the publisher changed the rating after this override was made
         f["severity"] = o["severity"]
         # score from the chosen severity instead of the published CVSS
         f["risk"], f["priority"] = risk_score({**f, "cvss_score": None})

@@ -354,7 +354,8 @@ function renderMonitor(job) {
   $("#recheckBtn").disabled = !!job.checking;
   api(`/api/scans/${job.id}/alerts`).then((alerts) => {
     $("#alertsBox").hidden = !alerts.length;
-    const label = { new_vulnerability: "new CVE", now_known_exploited: "now KEV", epss_increase: "EPSS ↑" };
+    const label = { new_vulnerability: "new CVE", now_known_exploited: "now KEV", epss_increase: "EPSS ↑",
+      severity_changed: "severity changed", fix_changed: "fix changed", withdrawn: "withdrawn" };
     $("#alertsList").innerHTML = alerts.slice(-20).reverse().map((a) => `<li><span class="atype ${esc(a.type)}">${esc(label[a.type] || a.type)}</span>
       <span><b class="mono">${esc(a.id)}</b> in ${esc(a.package)} · ${esc(a.detail.replace(/\bP[1-4]\b/g, prioWord))}</span><span class="small muted">${esc(new Date(a.at).toLocaleDateString())}</span></li>`).join("");
   }).catch(() => {});
@@ -684,7 +685,7 @@ function findingRow(f) {
     <td><button type="button" class="vid" aria-haspopup="dialog">${esc(f.id)}</button>${f.kev ? '<span class="kev">KEV</span>' : ""}${f.malicious ? '<span class="mal">MALICIOUS</span>' : ""}${changeTag(f)}<div class="summary">${esc(f.summary)}</div></td>
     <td><span class="pkg">${esc(f.component_name)}</span> <span class="ver">${esc(f.component_version || "")}</span>
       <div class="sub2">${esc(f.ecosystem)} · ${f.direct ? "direct" : f.direct === false ? "transitive" : "–"}${f.dev ? " · dev" : ""}</div></td>
-    <td><span class="badge sev-${esc(f.severity)}">${esc(f.severity)}</span><div class="risk">${f.override ? `was ${esc(f.original_severity)} · edited` : f.cvss_score != null ? "CVSS " + f.cvss_score : ""}</div></td>
+    <td><span class="badge sev-${esc(f.severity)}">${esc(f.severity)}</span><div class="risk">${f.override ? `was ${esc(f.original_severity)} · edited${f.override_stale ? " · review" : ""}` : f.cvss_score != null ? "CVSS " + f.cvss_score : ""}</div></td>
     <td class="wide">${epss}</td>
     <td class="wide">${reachChip(r)}${r.test_only ? '<span class="tag">tests only</span>' : ""}<div class="risk">${esc(r.confidence || "")} confidence</div></td>
     <td class="wide">${fix}</td></tr>`;
@@ -871,7 +872,8 @@ function overrideCard(f) {
   const author = esc(localStorage.getItem("reachlight-author") || "");
   if (f.override) {
     const o = f.override;
-    return head + `<p style="margin:0 0 8px"><b>${esc(o.severity)}</b> instead of ${esc(f.original_severity)} (priority ${esc(prioWord(f.original_priority))} → ${esc(prioWord(f.priority))})<br>
+    const stale = f.override_stale ? `<p class="small error" style="margin:0 0 8px"><b>Please review:</b> the published severity changed from ${esc(o.published)} to ${esc(f.original_severity)} after this override was made.</p>` : "";
+    return head + stale + `<p style="margin:0 0 8px"><b>${esc(o.severity)}</b> instead of ${esc(f.original_severity)} (priority ${esc(prioWord(f.original_priority))} → ${esc(prioWord(f.priority))})<br>
       <span class="small muted">by ${esc(o.author)} on ${esc(o.created.slice(0, 10))}, expires ${esc(o.expires)}</span><br>${esc(o.reason)}</p>
       <form class="ovr" ${key}><input name="author" placeholder="Your name" value="${author}" required maxlength="80">
       <button type="submit" class="btn btn-danger" name="remove">Remove override</button><span class="error small"></span></form></div>`;

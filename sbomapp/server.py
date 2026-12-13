@@ -18,6 +18,7 @@ from .clone import CloneError, normalize_repo_url
 from . import changes, monitor, overrides
 from .exports import to_spdx, to_summary_html
 from .pipeline import run_scan
+from .recheck import sync_bom
 from .util import DATA_DIR
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -77,6 +78,9 @@ def _recheck(job):
         report = json.loads((d / "report.json").read_text("utf-8"))
         alerts = monitor.recheck(report, lambda m: job["log"].append({"t": round(time.time() - job["created"], 1), "msg": "[monitor] " + m}))
         (d / "report.json").write_text(json.dumps(report), "utf-8")
+        bf = d / "sbom.cdx.json"
+        if bf.exists():
+            bf.write_text(json.dumps(sync_bom(json.loads(bf.read_text("utf-8")), report), indent=2), "utf-8")
         af = d / "alerts.json"
         old = json.loads(af.read_text("utf-8")) if af.exists() else []
         af.write_text(json.dumps(old + alerts), "utf-8")
