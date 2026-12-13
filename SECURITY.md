@@ -164,6 +164,7 @@ whose credentials you use.
 | `data/scans/<id>/report.json` | Full report incl. code snippets from evidence and AI call paths | **Confidential** |
 | `data/scans/<id>/meta.json`, `log.json` | Repo URL, ref, commit, scan log | Internal |
 | `data/scans/<id>/alerts.json` | Monitoring alerts (new CVEs, KEV, EPSS jumps) | **Confidential** |
+| `data/overrides.json` | Severity overrides and their audit log, including the names and reasons typed in | **Confidential** |
 | `data/cache/` | Public OSV, EPSS, KEV and deps.dev responses | Low |
 
 - `data/` isn't encrypted. Keep it on an encrypted disk, outside synced or shared folders, and out of version control.

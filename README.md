@@ -16,15 +16,19 @@ double-check the riskiest findings.
 > Read [SECURITY.md](SECURITY.md) before scanning private code or turning on the AI agent. Results are automated and
 > can be incomplete or wrong.
 
+![Summary view: verdict, biggest risks in plain language and the work needed](docs/screenshot-summary.jpg)
+
 **Contents:** [Quick start](#quick-start) · [Web app](#web-app) · [CLI and CI](#cli-and-ci) ·
 [How findings are ranked](#how-findings-are-ranked) · [AI agent](#ai-agent-optional) · [What it scans](#what-it-scans) ·
-[Monitoring](#monitoring) · [Limits](#limits) · [Development](#development)
+[Monitoring](#monitoring) · [Settings](#settings) · [Limits](#limits) · [Development](#development)
 
 ## Quick start
 
 You need Python 3.11+ and git. The core uses only the standard library.
 
 ```powershell
+git clone https://github.com/NKwolv/reachlight.git
+cd reachlight
 python app.py
 ```
 
@@ -55,6 +59,9 @@ P1 to P4.
 **Fixed** means no longer reported since the previous check of the same project and branch: the package was upgraded or
 removed, or the advisory was withdrawn.
 
+**Check again** is at the bottom of **Investigate**. For a private repository, open **Private repository** in the form
+and paste a read-only access token; it is used for the clone only and not stored.
+
 ### Changing a finding's severity
 
 Open a finding in **Investigate** and use **Change severity**.
@@ -79,6 +86,10 @@ python reachlight.py scan . --sbom sbom.cdx.json --spdx sbom.spdx.json --sarif r
 python reachlight.py policy-template                               # example policy file
 ```
 
+Scan options: `--include-dev` (dev dependencies), `--strict-oss` (drop unknown licences), `--build-tools` (exact trees;
+runs build configuration), `--token-env NAME` (private repository or registry token, read from that variable),
+`--no-nvd`, `--no-licenses`, `--no-online-identify`. Run `python reachlight.py scan -h` for all of them.
+
 Exit codes: `0` passed, `1` policy failed, `2` error. `--no-fail` only reports; `--fail-on P1,P2` overrides the
 priorities. A Markdown summary is added to `$GITHUB_STEP_SUMMARY`.
 [docs/github-actions.yml](docs/github-actions.yml) is a ready-made workflow (pull requests, pushes, nightly; SARIF upload
@@ -101,7 +112,7 @@ assuming independence.
 
 | Reachability | Meaning | Factor |
 |---|---|---|
-| `reachable` | Your code calls the vulnerable function | 1.0 |
+| `reachable` | Your code calls or references the vulnerable function | 1.0 |
 | `imported` | Your code loads the package; the call isn't confirmed | 0.8 |
 | `unknown` | Couldn't be analysed (e.g. OS packages) | 0.7 |
 | `transitive` | Pulled in by something you use | 0.6 |
@@ -119,9 +130,18 @@ For the riskiest findings, Claude (`claude-opus-5-5` by default, or set `SBOM_AI
 read-only tools (list, find, search, read) that can't leave the repository, traces call paths and returns a verdict with
 file and line evidence. A medium or high confidence `reachable` / `not reachable` verdict replaces the static result.
 
+Install it and sign in:
+
 ```powershell
-python -m pip install anthropic
-ant auth login   # or set ANTHROPIC_API_KEY
+python -m pip install -r requirements.txt   # anthropic 2.19.0 or later
+ant auth login                              # or set ANTHROPIC_API_KEY
+```
+
+Then turn it on for a scan: switch on **Ask AI to double-check the riskiest findings** in the web form, or add `--ai`
+on the command line (`--ai-max 10`, `--ai-effort low|medium|high|xhigh`).
+
+```powershell
+python reachlight.py scan . --ai --ai-max 3
 ```
 
 If Claude Code warns that its own `/login` is expiring or has ended, run `/login` first, or Claude Code may switch to
@@ -202,6 +222,19 @@ Repo wrappers (`mvnw`, `gradlew`) are never run.
   Alerts cover new vulnerabilities, new KEV entries and EPSS jumps.
 - **Dependency-Track:** set `DTRACK_URL` and `DTRACK_API_KEY` to upload SBOMs (CLI: add `--dtrack`).
 
+## Settings
+
+All are optional environment variables.
+
+| Variable | Purpose |
+|---|---|
+| `ANTHROPIC_API_KEY` | Credentials for the AI agent |
+| `SBOM_AI_MODEL` | Model the agent uses (default `claude-opus-5-5`) |
+| `NVD_API_KEY` | Faster NVD lookups and a higher component limit |
+| `SBOM_DATA_DIR` | Where scans, caches and overrides are stored (default `data/`) |
+| `REACHLIGHT_MONITOR_HOURS` | Automatic re-check interval (default 24, `0` off) |
+| `DTRACK_URL`, `DTRACK_API_KEY` | Upload SBOMs to Dependency-Track |
+
 ## Limits
 
 - Reachability is heuristic outside Python and Go: dynamic imports, reflection and dependency injection can hide use.
@@ -231,4 +264,5 @@ data/             local scan data    sbomapp/vulns.py, nvd.py vulnerability data
 </details>
 
 **Benchmark:** `python benchmark.py <folder> --docker` compares Reachlight with OSV-Scanner and Trivy. In the
-[last run](docs/benchmark-results.md) (four repositories) it matched OSV-Scanner on all 367 vulnerabilities.
+[run of 12 December 2026](docs/benchmark-results.md) (four repositories, NVD off) it matched OSV-Scanner on all 367
+vulnerabilities.
