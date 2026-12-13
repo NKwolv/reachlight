@@ -5,6 +5,7 @@
 [![Security](https://github.com/NKwolv/reachlight/actions/workflows/security.yml/badge.svg)](https://github.com/NKwolv/reachlight/actions/workflows/security.yml)
 [![CodeQL](https://github.com/NKwolv/reachlight/actions/workflows/codeql.yml/badge.svg)](https://github.com/NKwolv/reachlight/actions/workflows/codeql.yml)
 [![Self-scan](https://github.com/NKwolv/reachlight/actions/workflows/reachlight-self-scan.yml/badge.svg)](https://github.com/NKwolv/reachlight/actions/workflows/reachlight-self-scan.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![CycloneDX 1.6](https://img.shields.io/badge/SBOM-CycloneDX%201.6-2a86e8)
 ![SPDX 2.3](https://img.shields.io/badge/SBOM-SPDX%202.3-0e9f8e)
@@ -351,3 +352,7 @@ vulnerabilities.
 
 **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md) explains the pull-request checks. Changes are listed in
 [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE)

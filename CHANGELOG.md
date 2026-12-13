@@ -2,6 +2,8 @@
 
 ## 1.0.0 (not yet tagged)
 
+Released under the MIT license.
+
 ### Scanning
 - SBOMs in CycloneDX 1.6 and SPDX 2.3 for repositories, folders and container images, including C/C++ and binaries.
 - Vulnerabilities from OSV and NVD, ranked with EPSS, CISA KEV and reachability, with an optional Claude agent.
