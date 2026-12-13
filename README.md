@@ -1,254 +1,224 @@
 # Reachlight
 
-*Find the vulnerabilities your code can actually reach.*
+**Find the vulnerabilities your code can actually reach.**
 
-Reachlight scans a GitHub repository, a local checkout or a container image. It produces an **open-source-only
-CycloneDX 1.6 (and SPDX 2.3) SBOM** with CVE details, **EPSS** exploit-probability scoring, **CISA KEV** status,
-**reachability analysis** and supply-chain checks. Use it as a local web app or as a CLI with policy gates in CI.
-An optional **Claude agent** reads the code to confirm whether each high-risk vulnerability is actually reachable.
+[![Security](https://github.com/NKwolv/reachlight/actions/workflows/security.yml/badge.svg)](https://github.com/NKwolv/reachlight/actions/workflows/security.yml)
+[![Self-scan](https://github.com/NKwolv/reachlight/actions/workflows/reachlight-self-scan.yml/badge.svg)](https://github.com/NKwolv/reachlight/actions/workflows/reachlight-self-scan.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![CycloneDX 1.6](https://img.shields.io/badge/SBOM-CycloneDX%201.6-2a86e8)
+![SPDX 2.3](https://img.shields.io/badge/SBOM-SPDX%202.3-0e9f8e)
+
+Reachlight scans a GitHub repository, a local folder or a container image. It builds an **open-source-only SBOM**,
+adds vulnerabilities (OSV, NVD), exploit likelihood (**EPSS**, **CISA KEV**) and **reachability**, then ranks what to
+fix first. Use it as a web app or as a CLI with policy gates in CI. An optional **Claude agent** reads your code to
+double-check the riskiest findings.
+
+> Read [SECURITY.md](SECURITY.md) before scanning private code or turning on the AI agent. Results are automated and
+> can be incomplete or wrong.
+
+**Contents:** [Quick start](#quick-start) · [Web app](#web-app) · [CLI and CI](#cli-and-ci) ·
+[How findings are ranked](#how-findings-are-ranked) · [AI agent](#ai-agent-optional) · [What it scans](#what-it-scans) ·
+[Monitoring](#monitoring) · [Limits](#limits) · [Development](#development)
+
+## Quick start
+
+You need Python 3.11+ and git. The core uses only the standard library.
 
 ```powershell
-python app.py                                  # web UI at http://localhost:8765
+python app.py
 ```
+
+The web app opens at http://localhost:8765. From the command line:
+
 ```powershell
-python reachlight.py scan . --policy reachlight-policy.json --sarif reachlight.sarif   # CI
+python reachlight.py scan https://github.com/OWASP/NodeGoat
 ```
 
-**Before you scan private code or turn on the AI agent, read [SECURITY.md](SECURITY.md).** It covers token handling, what data leaves your machine, and how to treat the SBOMs this tool produces.
+## Web app
 
-You need Python 3.11+ and git. The core uses only the standard library. For the AI agent, also run `pip install anthropic` (see below).
+Results are split into three views, chosen in the sidebar (a top bar on phones):
 
-## What a scan does
-
-| Stage | What happens | Source |
+| View | For | Shows |
 |---|---|---|
-| Clone | Shallow fetch of one commit (branch, tag or SHA). Private repos: the token is sent as a host-scoped header and never written to disk. Files whose names this OS can't hold (e.g. a folder ending in a space on Windows) are skipped and listed under **Sources → Warnings** instead of failing the scan | git |
-| Discover | Parses lockfiles first (exact versions + dependency graph), manifests as fallback. Optionally asks the project's build tools for the exact resolved tree (see below) | See **Supported files** |
-| OSS-only filter | Drops first-party code (workspaces, path deps, sibling modules), non-registry sources (git/url/file), non-OSS licences (SSPL, BUSL, Elastic, proprietary…), and dev-only deps unless you opt in. Everything dropped is listed with a reason under **Excluded** | deps.dev, lockfile licence fields |
-| CVEs | Batch query, then full advisories. GHSA/PYSEC/CVE twins are merged into one finding. CVSS v3 base score is computed from the vector; fixed versions and the nearest upgrade are worked out | OSV.dev |
-| Exploitability | EPSS score + percentile per CVE; CISA Known Exploited Vulnerabilities | FIRST EPSS, CISA KEV |
-| Reachability | See below | your code |
-| AI agent (optional) | Claude investigates the top-N riskiest findings with read-only repo tools | Anthropic API |
-| Output | CycloneDX 1.6 JSON (validated against the official schema) + a JSON report for the UI | |
+| **Summary** | Product teams | Verdict, three biggest risks in plain language, upgrades needed, change since the last check, print to PDF |
+| **Fix** | Developers | One upgrade per package with a copyable command, major-upgrade warnings and "done" ticks (kept in your browser) |
+| **Investigate** | Security champions | All findings with multi-select filters, reachability evidence, fix and advisory links, severity changes, excluded items, charts |
 
-### Reachability
+**Downloads:** CycloneDX 1.6, SPDX 2.3 and the JSON report. **New check** returns to the scan form.
 
-1. **Import**: is the package imported by first-party code? The scanner maps package names to import names per ecosystem (e.g. `pyyaml` → `yaml`, `@scope/pkg`, Go module prefixes, Maven groupId → Java packages).
-2. **Graph**: for a transitive package, it follows the lockfile dependency graph from imported direct dependencies, so you get a chain such as `express → body-parser → qs`.
-3. **Symbol**: are the vulnerable functions referenced? It uses the structured symbols in OSV (rich for the Go vuln DB) and falls back to APIs named in the advisory text. It reports `file:line` evidence.
-4. **Call resolution**:
-   - **Python**: first-party files are parsed with `ast`, and every call is resolved through the file's imports and aliases (`from yaml import load as L; L(x)` → `yaml.load`). A vulnerable symbol counts only when it's actually called. Regex matches the parser can't confirm are downgraded (method `python-ast`).
-   - **Go**: if `govulncheck` is installed, its official call-graph verdicts are used. A called vulnerable function becomes `reachable`, with the call stack as evidence. A vulnerable module whose vulnerable functions are never called becomes `not_reachable` (method `govulncheck`).
-   - **Other languages**: the import/symbol heuristics apply, and the AI agent can be used.
+### Changing a finding's severity
 
-Verdicts: `reachable`, `imported`, `transitive`, `not_imported`, `not_reachable` and `unknown`. Each verdict has a confidence level and a reason. Usage only in tests, examples or scripts is flagged as **tests only**.
-In CycloneDX, `reachable` maps to `analysis.state = exploitable` and `not_reachable` maps to `not_affected / code_not_reachable`. Everything else is `in_triage`, and the reason goes in `analysis.detail`.
+Open a finding in **Investigate** and use **Change severity**.
 
-### AI reachability agent (optional)
+- A new severity (critical, high, medium or low), a reason, your name and an expiry date (at most 365 days) are required.
+- Priority and risk are recalculated from the new severity. The original stays visible and on record.
+- It applies to later scans of the same repository until it expires, and **Remove override** undoes it.
+- It appears in the report, the CycloneDX `ratings`, `analysis.detail` and `reachlight:override:*` properties.
+- Every change is logged in `data/overrides.json`.
+- Malicious packages can't be downgraded. Known-exploited findings can stay high priority.
 
-For the highest-risk findings that static analysis can't settle (`imported`, `transitive`, `unknown` or `reachable`), Claude (`claude-opus-5-5`) receives
-the advisory plus the static result. It then works through the cloned repo with `list_dir`, `find_files`, `grep` and `read_file`. These tools are read-only and can't leave the repo.
-It traces call paths and returns a structured verdict through a strict `submit_verdict` tool: verdict, confidence, summary, call path with
-file:line, whether the path is production code, and mitigations. A verdict with medium or high confidence overrides the static state. The UI shows
-both, plus the agent's token usage. Advisory text and repo contents are treated as untrusted data in the prompt.
-
-Setup:
-
-```powershell
-pip install anthropic
-```
-```powershell
-ant auth login   # or set ANTHROPIC_API_KEY
-```
-
-If Claude Code warns that its own `/login` is expiring or has ended, run `/login` first. Otherwise Claude Code may switch to this sign-in without asking, which sends the conversation so far to the Console organization and bills it there.
-
-Every analysed finding is a multi-turn agent run and costs API tokens. Cap it with **Max findings** and **Effort** in the form.
-Refusal fallback is on (`fallbacks: "default"`), so a safety-classifier decline is retried on a fallback model. If the chain still declines, the finding is marked `inconclusive`.
-Set `SBOM_AI_MODEL` to use a different model.
-
-### Risk score and EPSS calculations
-
-* **Risk (0–100)** = (0.45 × CVSS/10 + 0.55 × EPSS percentile) × reachability factor × 100.
-  The factors are: reachable 1.0, imported 0.8, unknown 0.7, transitive 0.6, not imported 0.3 and not reachable 0.15. Tests-only usage halves the score.
-  A KEV entry is floored at 90 when live and at 55 otherwise. Priorities: P1 ≥ 70, P2 ≥ 45, P3 ≥ 20, otherwise P4.
-* **Component and repository exploit probability** = 1 − ∏(1 − EPSSᵢ). This is the chance that at least one of the vulnerabilities is exploited within 30 days, assuming they are independent.
-  The UI shows it for all vulnerabilities and for those on live code paths only.
-
-### CycloneDX properties (namespace `reachlight:`)
-
-Components carry `ecosystem`, `dependency` (direct/transitive), `license:class`, `reachability`, `reachability:via`, `epss:aggregate` and `manifest`.
-Vulnerabilities carry `epss:score`, `epss:percentile`, `epss:date`, `cisa-kev*`, `reachability*`, `risk:score` and `risk:priority`, plus the standard
-`ratings` (CVSS), `cwes`, `affects`, `recommendation`, `advisories` and `analysis`.
-
-## Container images
-
-Scan an image with `--image nginx:1.25` (CLI) or the **Container image** tab (UI). No Docker is needed: Reachlight
-talks to the registry directly. It supports Docker Hub, GHCR, Quay and other OCI v2 registries, anonymously or with a token from `--token-env`.
-It streams each layer once and extracts only the files that identify software, applying layer whiteouts.
-
-| What | How | CVEs from |
-|---|---|---|
-| OS packages | dpkg (Debian, Ubuntu, distroless), apk (Alpine, Wolfi, Chainguard), rpm sqlite db (Rocky, Alma, Fedora…) | OSV distro advisories (DSA/DLA, Alpine secdb, …), with severity borrowed from the linked CVE |
-| Python / npm / Ruby / .NET | `*.dist-info`, `node_modules/*/package.json`, gem specifications, `*.deps.json` | OSV |
-| Java | `.jar` / `.war` inside the image | OSV (Maven) |
-| App sources | Lockfiles shipped in the image | OSV |
-
-Fixed versions for OS packages use dpkg version ordering, and only the image's own release is considered.
-Multi-arch images default to linux/amd64. Layers compressed with zstd, and legacy BerkeleyDB rpm databases, are reported as warnings.
-
-## Supply-chain checks
-
-- **Malicious packages**: OSV includes the OpenSSF Malicious Packages feed (`MAL-*`). A match is always **P1**, risk 100, labelled MALICIOUS.
-- **Install scripts**: npm packages that run `preinstall`/`install`/`postinstall` scripts are flagged.
-- **Possible typosquats**: names one edit away from a very popular npm/PyPI/RubyGems/crates package (`expresss`, `reqeusts`) are flagged. This is a hint for review, not a verdict.
+The app has no login, so the name is not verified. Overrides apply to the web app and its downloads; the CLI uses
+[policy exceptions](#policy) instead.
 
 ## CLI and CI
 
 ```powershell
-python reachlight.py scan .                                     # current checkout
-```
-```powershell
-python reachlight.py scan https://github.com/org/repo --ref v2.1 # clone and scan
-```
-```powershell
+python reachlight.py scan .                                        # current checkout
+python reachlight.py scan https://github.com/org/repo --ref v2.1   # clone and scan
 python reachlight.py scan --image ghcr.io/org/app:1.4 --token-env GHCR_TOKEN
-```
-```powershell
-python reachlight.py scan . --sbom sbom.cdx.json --spdx sbom.spdx.json --sarif reachlight.sarif --report report.json --policy reachlight-policy.json
-```
-```powershell
-python reachlight.py policy-template
+python reachlight.py scan . --sbom sbom.cdx.json --spdx sbom.spdx.json --sarif reachlight.sarif --report report.json
+python reachlight.py policy-template                               # example policy file
 ```
 
-Exit codes: `0` passed, `1` policy failed, `2` error. Use `--no-fail` for report-only runs, or `--fail-on P1,P2` to
-override the priorities. The Markdown summary is appended to `$GITHUB_STEP_SUMMARY` automatically.
-`docs/github-actions.yml` is a ready-to-use workflow: it runs on pull requests, on pushes and nightly, uploads SARIF to GitHub code scanning, and keeps the SBOMs.
+Exit codes: `0` passed, `1` policy failed, `2` error. `--no-fail` only reports; `--fail-on P1,P2` overrides the
+priorities. A Markdown summary is added to `$GITHUB_STEP_SUMMARY`.
+[docs/github-actions.yml](docs/github-actions.yml) is a ready-made workflow (pull requests, pushes, nightly; SARIF upload
+and SBOM artifacts).
 
-**Policy** (`reachlight-policy.json`):
-- Fail on chosen priorities, on KEV entries (any, or only on live paths), on malicious packages, on reachable findings at or above a severity, on a minimum risk score, or on EPSS on live paths.
-- Optionally also fail on non-OSS licences and on typosquats.
-- **Exceptions**: each one names an advisory and/or package, gives a reason, and can have an **expiry date**. An expired exception stops applying automatically.
+### Policy
 
-## Monitoring and Dependency-Track
+`--policy reachlight-policy.json` can fail a build on chosen priorities, KEV entries, malicious packages, reachable
+findings at a severity, a minimum risk score, EPSS on live paths, and optionally non-OSS licences or typosquats.
+**Exceptions** name an advisory and/or package with a reason and an expiry date; expired ones stop applying.
 
-- **Re-check** a finished scan against today's OSV, EPSS and KEV data, with no new clone: use the **Re-check now** button,
-  the server's automatic re-check (every 24 h; `REACHLIGHT_MONITOR_HOURS=0` turns it off), or
-  `python reachlight.py recheck report.json --alerts alerts.json --fail-on-alert`.
-  Alerts cover **new vulnerabilities**, findings **newly added to CISA KEV**, and **EPSS jumps** (+0.10, or crossing the 90th percentile).
-- **Dependency-Track**: set `DTRACK_URL` and `DTRACK_API_KEY`. Every web scan, and CLI scans with `--dtrack`, upload the CycloneDX SBOM to an auto-created project for portfolio tracking.
+## How findings are ranked
 
-## Benchmark
+`risk = (0.45 × CVSS/10 + 0.55 × EPSS percentile) × reachability factor × 100`
 
-`python benchmark.py <folder> [<folder>…] --out benchmark.md` scans the same folders with Reachlight and with any of
-**OSV-Scanner**, **Trivy** and **Grype** found on PATH. For each tool pair it reports the packages and vulnerabilities both found and
-those only one found, matching vulnerabilities through their aliases. It doesn't treat any tool as ground truth: read the
-"only in" lists to see who is right. Install at least one comparison tool first, or use `--docker`. That runs the pinned images
-`ghcr.io/google/osv-scanner:v2.7.1` and `aquasec/trivy:0.77.0` with the folder mounted read-only, which is useful where
-Windows Smart App Control blocks the unsigned binaries. The latest results are in [docs/benchmark-results.md](docs/benchmark-results.md):
-Reachlight matched OSV-Scanner on 367/367 vulnerabilities across four repos.
+**P1** ≥ 70 · **P2** ≥ 45 · **P3** ≥ 20 · otherwise **P4**. A KEV entry scores at least 90 when live (55 otherwise),
+a malicious package is always P1, and use only in tests halves the score.
+The repository exploit probability is `1 − ∏(1 − EPSSᵢ)`, the chance at least one is exploited within 30 days,
+assuming independence.
 
-## Supported files
-
-| Ecosystem | Lockfiles (exact versions, dependency tree) | Manifests (direct deps / fallback) |
+| Reachability | Meaning | Factor |
 |---|---|---|
-| npm / Node | `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` (classic and Berry), `pnpm-lock.yaml` (v5–v9, with tree), `bun.lock` | `package.json` |
-| Python | `poetry.lock`, `uv.lock`, `Pipfile.lock` | `requirements*.txt` / `.in`, `pyproject.toml`, `setup.cfg`, `setup.py` (literal `install_requires` only; never executed), `Pipfile` |
-| Go | — | `go.mod` (direct and indirect modules, exact versions) |
+| `reachable` | Your code calls the vulnerable function | 1.0 |
+| `imported` | Your code loads the package; the call isn't confirmed | 0.8 |
+| `unknown` | Couldn't be analysed (e.g. OS packages) | 0.7 |
+| `transitive` | Pulled in by something you use | 0.6 |
+| `not_imported` | No use found | 0.3 |
+| `not_reachable` | Loaded, but the vulnerable function isn't called | 0.15 |
+
+Static analysis finds imports, walks the lockfile graph, takes vulnerable symbols from OSV (or the advisory text) and
+looks for them with `file:line` evidence. Python calls are resolved with `ast`; Go uses `govulncheck` when installed.
+"Not imported" and "not reachable" mean no evidence was found, not that you are safe.
+In CycloneDX, `reachable` maps to `exploitable`, `not_reachable` to `not_affected / code_not_reachable`, and the rest to `in_triage`.
+
+## AI agent (optional)
+
+For the riskiest findings, Claude (`claude-opus-5-5` by default, or set `SBOM_AI_MODEL`) explores the clone with
+read-only tools (list, find, search, read) that can't leave the repository, traces call paths and returns a verdict with
+file and line evidence. A medium or high confidence `reachable` / `not reachable` verdict replaces the static result.
+
+```powershell
+python -m pip install anthropic
+ant auth login   # or set ANTHROPIC_API_KEY
+```
+
+If Claude Code warns that its own `/login` is expiring or has ended, run `/login` first, or Claude Code may switch to
+this sign-in and bill your conversation to the Console organization. On Windows, Smart App Control can block the
+unsigned `ant` tool; use an API key there.
+
+Each finding costs API tokens (cap with **Max findings** and **Effort**). The code the agent reads is sent to Anthropic.
+If a safety check declines a request, a fallback model is tried; if that also declines, the result is `inconclusive`.
+
+## What it scans
+
+<details>
+<summary><b>Package managers</b></summary>
+
+| Ecosystem | Lockfiles (exact versions) | Manifests (direct dependencies / fallback) |
+|---|---|---|
+| npm | `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock` | `package.json` |
+| Python | `poetry.lock`, `uv.lock`, `Pipfile.lock` | `requirements*.txt` / `.in`, `pyproject.toml`, `setup.cfg`, `setup.py` (read, never run), `Pipfile` |
+| Go | — | `go.mod` (`go.sum` for modules before Go 1.17) |
 | Rust | `Cargo.lock` | `Cargo.toml` |
 | Ruby | `Gemfile.lock`, `gems.locked` | `Gemfile`, `gems.rb` |
 | PHP | `composer.lock` | `composer.json` |
 | Java / Kotlin | `gradle.lockfile` | `pom.xml`, `build.gradle(.kts)`, `*.versions.toml` |
 | .NET | `packages.lock.json` | `*.csproj` / `*.fsproj` / `*.vbproj`, `packages.config`, `Directory.Packages.props` |
 | Dart / Flutter | `pubspec.lock` | `pubspec.yaml` |
-| Swift (SwiftPM) | `Package.resolved` (v1–v3) | `Package.swift` |
-| Elixir | `mix.lock` (with tree) | `mix.exs` |
+| Swift | `Package.resolved` | `Package.swift` |
+| Elixir | `mix.lock` | `mix.exs` |
 
-### C/C++ and binaries
+Only open-source components go into the SBOM. First-party code, git or path sources, non-OSS licences and (by
+default) dev dependencies are left out and listed with the reason under **Excluded**.
+Bun's binary `bun.lockb` isn't read; generate `bun.lock`.
+</details>
 
-| Source | How it's identified | Vulnerabilities from | Confidence |
-|---|---|---|---|
-| Git submodules | `.gitmodules` + the pinned commit; tag looked up with `git ls-remote` | OSV, by commit | Exact |
-| CMake `FetchContent_Declare`, `ExternalProject_Add`, `CPMAddPackage` | Repo + `GIT_TAG` / commit / GitHub archive URL, tag resolved to a commit | OSV, by commit | Exact (tags) |
-| Conan (`conan.lock`, `conanfile.txt`, `conanfile.py`) | Package reference | OSV via the upstream commit for known libraries, otherwise NVD | High |
-| vcpkg (`vcpkg.json`) | Overrides, or the `builtin-baseline` resolved from microsoft/vcpkg | As Conan | High with baseline |
-| Vendored source (`third_party/`, `vendor/`, `external/`, `deps/`, `extern/`, `contrib/`, …) | File hashes matched against OSV's index of upstream releases; version headers of ~30 well-known libraries as fallback | OSV by commit, NVD fallback | Shown as % of files matched |
-| `.jar` / `.war` / `.ear` / `.aar` | `pom.properties` inside (also shaded libraries and nested jars in `WEB-INF/lib`, `BOOT-INF/lib`), else SHA-1 on Maven Central, else `MANIFEST.MF` / file name | OSV (Maven) | Exact → low |
-| `.nupkg` | `.nuspec` inside | OSV (NuGet) | Exact |
-| .NET `.dll` / `.exe` | Assembly version resource → package id + version checked on nuget.org | OSV (NuGet) | Medium |
-| Native `.dll` / `.exe` / `.so` / `.dylib` / `.a` / `.lib` | Version strings of well-known libraries inside the binary (OpenSSL, zlib, curl, libpng, expat…), file name, version resource | OSV via upstream commit, else NVD by CPE | Medium → low |
+<details>
+<summary><b>C/C++ and binaries</b></summary>
 
-Well-known C/C++ libraries (zlib, OpenSSL, curl, SQLite, libpng, libxml2, expat, libjpeg-turbo, zstd, lz4, Mbed TLS, libuv,
-FreeType, PCRE2, libwebp, libtiff, protobuf, Boost, libarchive, xz, bzip2, libssh2, nghttp2, c-ares, libevent, Lua,
-nlohmann/json, fmt, spdlog) are mapped to their upstream repo, tags, NVD CPE, licence and public headers in
-`sbomapp/knownlibs.py`. Add entries there to teach the scanner more libraries.
-
-How vulnerabilities are matched for these:
-- **By commit (OSV)**: exact for submodules, FetchContent and vendored copies. Where OSV lists the affected tags,
-  a finding is kept only if the dependency's tag is on that list, which removes release-branch false matches.
-- **NVD fallback**: by CPE (`cpeName`, which evaluates version ranges). A CVE is kept only if this product is itself
-  marked vulnerable, not just the platform it runs on. Binaries with no known CPE get a keyword-matched CPE,
-  flagged as low confidence. Set `NVD_API_KEY` for faster lookups; without it, NVD allows about 5 requests per 30 s and the scanner checks at most 25 components.
-- **Reachability**: from `#include` lines in your own C/C++ code (vendored and submodule folders don't count as your
-  code). For Java and .NET binaries, the usual import analysis applies.
-
-SBOM entries for these components carry `hashes`, `cpe`, a VCS `externalReference`, and CycloneDX 1.6
-`evidence.identity` (technique + confidence) and `evidence.occurrences` (file location).
-
-Not covered: CocoaPods/Carthage, sbt, Bazel/Meson wraps, container images and OS packages, Terraform/Helm and
-GitHub Actions. Binaries without any version information are listed as excluded ("not identified").
-Bun's binary `bun.lockb` produces a warning asking for the text `bun.lock`.
-
-### Build-tool resolution (opt-in)
-
-Tick **Resolve full trees with build tools** to get exact, complete trees where manifests can't provide them.
-Each tool is used only if it's already installed on PATH. Repo wrapper scripts (`mvnw`, `gradlew`) are never run.
-
-| Tool | Command | Runs repo code? |
+| Source | Identified by | Vulnerabilities |
 |---|---|---|
-| Go | `go list -m -json all` + `go mod graph` (`GOTOOLCHAIN=local`) | No (reads module metadata) |
-| Maven | `mvn dependency:tree` (maven-dependency-plugin 3.8.1) | **Yes**: build extensions and plugins in the POM run |
-| Gradle | `gradle ossSbomDeps` via an init script (runtime + test runtime classpaths) | **Yes**: `build.gradle(.kts)` is code |
-| .NET | `dotnet restore`, then `obj/project.assets.json` | **Yes**: MSBuild targets and imports from the repo run |
+| Git submodules, CMake `FetchContent` / CPM | Pinned commit or tag | OSV by commit |
+| Conan, vcpkg | Manifest or lockfile, vcpkg baseline | OSV by upstream commit, else NVD |
+| Vendored source (`third_party/`, `vendor/`, `deps/`…) | File hashes against upstream releases, then version headers | OSV by commit, NVD fallback |
+| `.jar` `.war` `.ear` `.aar` | `pom.properties`, SHA-1 on Maven Central, manifest or file name | OSV |
+| `.nupkg`, .NET `.dll` | Package metadata or assembly version | OSV |
+| Native `.dll` `.so` `.dylib` `.a` `.lib` | Version strings, file name, version resource | OSV, else NVD |
 
-The resolved tree replaces the manifest entries for that project. If a tool fails, the scan logs a warning and
-keeps the manifest results. **Only enable this for repositories you trust** (see SECURITY.md).
+About 30 well-known C/C++ libraries are mapped in [knownlibs.py](sbomapp/knownlibs.py). Name-based identifications are
+marked low confidence. Set `NVD_API_KEY` to speed up NVD (without it, at most 25 components are checked).
+</details>
 
-## Layout
+<details>
+<summary><b>Container images</b></summary>
+
+`--image nginx:1.25` or the **Container image** tab. No Docker needed; Docker Hub, GHCR, Quay and other OCI registries
+work, anonymously or with `--token-env`. It reads OS packages (dpkg, apk, sqlite rpm), installed Python, npm, Ruby, .NET
+and Java packages, and lockfiles. Multi-arch images default to linux/amd64.
+</details>
+
+<details>
+<summary><b>Supply-chain checks</b></summary>
+
+- **Malicious packages** from the OpenSSF feed in OSV (always P1).
+- npm **install scripts**.
+- **Possible typosquats** of popular packages: a hint to review, not a verdict.
+</details>
+
+<details>
+<summary><b>Exact trees with build tools (opt-in)</b></summary>
+
+**Resolve full trees with build tools** uses `go`, `mvn`, `gradle` or `dotnet` when installed. Maven, Gradle and .NET
+**run the repository's build configuration**, so use it only on code you trust (see [SECURITY.md](SECURITY.md)).
+Repo wrappers (`mvnw`, `gradlew`) are never run.
+</details>
+
+## Monitoring
+
+- **Re-check** a finished scan against current data with the button, automatically every 24 h while the server runs
+  (`REACHLIGHT_MONITOR_HOURS=0` turns it off), or `python reachlight.py recheck report.json --alerts alerts.json --fail-on-alert`.
+  Alerts cover new vulnerabilities, new KEV entries and EPSS jumps.
+- **Dependency-Track:** set `DTRACK_URL` and `DTRACK_API_KEY` to upload SBOMs (CLI: add `--dtrack`).
+
+## Limits
+
+- Reachability is heuristic outside Python and Go: dynamic imports, reflection and dependency injection can hide use.
+  It is least precise for PHP, Java, .NET, Ruby, Swift and Elixir.
+- Without lockfiles or build tools you get direct dependencies only; unpinned versions aren't matched to CVEs.
+- Go and Rust binaries inside container images aren't decoded; scan their source.
+- Licences deps.dev can't resolve (including Pub, Swift and Hex) show as `unverified`; **Strict OSS** drops them.
+- Not covered: CocoaPods, Carthage, sbt, Bazel, Terraform, Helm and GitHub Actions.
+
+## Development
+
+<details>
+<summary><b>Project layout</b></summary>
 
 ```
-app.py                  web UI entry point (python app.py [--port N] [--host H] [--no-browser])
-reachlight.py           CLI: scan / recheck / policy-template / serve
-benchmark.py            comparison with osv-scanner, trivy, grype
-docs/github-actions.yml example CI workflow
-sbomapp/clone.py        shallow clone, token handling
-sbomapp/parsers.py      lockfile/manifest parsers, first-party + non-registry exclusion
-sbomapp/resolvers.py    opt-in build-tool resolution (go, mvn, gradle, dotnet)
-sbomapp/artifacts.py    binaries (.jar/.nupkg/.dll/.so), submodules, CMake, Conan, vcpkg, vendored C/C++
-sbomapp/knownlibs.py    well-known C/C++ libraries: repo, tags, CPE, headers, version markers
-sbomapp/nvd.py          NVD CPE lookup for components OSV can't cover
-sbomapp/container.py    registry pull, layer extraction, dpkg/apk/rpm + installed language packages
-sbomapp/callgraph.py    Python AST call resolution, govulncheck integration
-sbomapp/supplychain.py  malicious packages, install scripts, typosquats
-sbomapp/policy.py       CI policy gates and expiring exceptions
-sbomapp/exports.py      SPDX 2.3, SARIF 2.1.0, Markdown summary
-sbomapp/monitor.py      re-checks, alerts, Dependency-Track upload
-sbomapp/licenses.py     deps.dev lookup, SPDX/OSS classification
-sbomapp/vulns.py        OSV, CVSS, KEV, EPSS
-sbomapp/reachability.py import / graph / symbol analysis
-sbomapp/ai_agent.py     Claude agent loop and sandboxed repo tools
-sbomapp/cyclonedx.py    CycloneDX 1.6 builder
-sbomapp/pipeline.py     orchestration + risk scoring
-sbomapp/server.py       HTTP API (127.0.0.1 only, Host-header checked) + static UI
-data/                   scan results and API cache (created on first run)
+app.py            web app            sbomapp/parsers.py       lockfiles and manifests
+reachlight.py     CLI                sbomapp/artifacts.py     binaries and C/C++
+benchmark.py      tool comparison    sbomapp/container.py     images
+docs/             CI, benchmarks     sbomapp/resolvers.py     build tools
+data/             local scan data    sbomapp/vulns.py, nvd.py vulnerability data
+                                     sbomapp/reachability.py, callgraph.py, ai_agent.py
+                                     sbomapp/overrides.py, policy.py
+                                     sbomapp/cyclonedx.py, exports.py
+                                     sbomapp/server.py, static/   API and UI
 ```
+</details>
 
-## Limitations
-
-* Reachability is call-resolved for Python (AST) and Go (govulncheck, when installed). Elsewhere it is heuristic: dynamic imports, reflection and DI containers can hide usage. Use the confidence level and the evidence, or the AI agent, for decisions.
-* Container scanning covers dpkg, apk and sqlite rpm databases. Go and Rust binaries inside images aren't decoded yet; scan their source repository instead.
-* Monitoring re-checks only while the web server is running, or when you run `reachlight.py recheck` (for example nightly in CI).
-* Without a lockfile or build-tool resolution, manifests give direct dependencies only. Unpinned entries go into the SBOM without a version and aren't matched to CVEs.
-* Import-name mapping for reachability is weakest for PHP, Java, .NET, Ruby, Swift and Elixir, so `not_imported` there has low confidence.
-* deps.dev doesn't cover Pub, Swift or Hex, so their licences show as `unverified`.
-* Licences that deps.dev can't resolve are marked `unverified`. Enable **Strict OSS** to drop them.
+**Benchmark:** `python benchmark.py <folder> --docker` compares Reachlight with OSV-Scanner and Trivy. In the
+[last run](docs/benchmark-results.md) (four repositories) it matched OSV-Scanner on all 367 vulnerabilities.
