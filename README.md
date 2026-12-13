@@ -40,11 +40,18 @@ Results are split into three views, chosen in the sidebar (a top bar on phones):
 
 | View | For | Shows |
 |---|---|---|
-| **Summary** | Product teams | Verdict, three biggest risks in plain language, upgrades needed, change since the last check, print to PDF |
+| **Summary** | Product teams | Verdict, three biggest risks in plain language, upgrades needed, new, fixed and still-open findings since the last check, one-page summary, print to PDF |
 | **Fix** | Developers | One upgrade per package with a copyable command, major-upgrade warnings and "done" ticks (kept in your browser) |
-| **Investigate** | Security champions | All findings with multi-select filters, reachability evidence, fix and advisory links, severity changes, excluded items, charts |
+| **Investigate** | Security champions | All findings with multi-select filters, a side panel with reachability evidence, fix and advisory links, severity changes, excluded items, charts |
 
-**Downloads:** CycloneDX 1.6, SPDX 2.3 and the JSON report. **New check** returns to the scan form.
+**Downloads:** a one-page HTML summary to send to others, CycloneDX 1.6, SPDX 2.3 and the JSON report. **New check** returns
+to the form. **Your projects** shows each project once, with its latest result, a trend and earlier checks.
+
+The web app words priorities as **Act now**, **Plan next**, **Backlog** and **Low**. The CLI, policy files and SARIF call them
+P1 to P4.
+
+**Fixed** means no longer reported since the previous check of the same project and branch: the package was upgraded or
+removed, or the advisory was withdrawn.
 
 ### Changing a finding's severity
 
@@ -188,7 +195,7 @@ Repo wrappers (`mvnw`, `gradlew`) are never run.
 
 ## Monitoring
 
-- **Re-check** a finished scan against current data with the button, automatically every 24 h while the server runs
+- **Check again**: re-check a finished scan against current data with the button, automatically every 24 h while the server runs
   (`REACHLIGHT_MONITOR_HOURS=0` turns it off), or `python reachlight.py recheck report.json --alerts alerts.json --fail-on-alert`.
   Alerts cover new vulnerabilities, new KEV entries and EPSS jumps.
 - **Dependency-Track:** set `DTRACK_URL` and `DTRACK_API_KEY` to upload SBOMs (CLI: add `--dtrack`).

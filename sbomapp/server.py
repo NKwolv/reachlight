@@ -15,8 +15,8 @@ from pathlib import Path
 
 from . import __version__, ai_agent
 from .clone import CloneError, normalize_repo_url
-from . import monitor, overrides
-from .exports import to_spdx
+from . import changes, monitor, overrides
+from .exports import to_spdx, to_summary_html
 from .pipeline import run_scan
 from .util import DATA_DIR
 
@@ -49,6 +49,25 @@ def _load_history():
             _jobs[meta["id"]] = meta
         except (OSError, ValueError, KeyError):
             continue
+
+
+def _load_report(jid):
+    return overrides.apply(json.loads((SCANS / jid / "report.json").read_text("utf-8")))
+
+
+def _report_with_changes(job):
+    """The stored report with overrides applied and findings marked against the previous check."""
+    report = _load_report(job["id"])
+    with _lock:
+        prev = changes.previous_job(list(_jobs.values()), job)
+    old = None
+    if prev:
+        try:
+            old = _load_report(prev["id"])
+        except (OSError, ValueError):
+            prev = None  # the earlier report is missing or damaged: show no comparison
+    report["changes"] = changes.compare(report, old, prev)
+    return report
 
 
 def _recheck(job):
@@ -156,12 +175,12 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 items = sorted(_jobs.values(), key=lambda j: -j["created"])
                 return self._send(200, [{k: j.get(k) for k in ("id", "repo", "ref", "status", "stage", "progress", "created",
-                                                               "finished", "error", "summary", "commit")} for j in items])
-        m = re.fullmatch(r"/api/scans/([0-9a-f]{32})(/report|/sbom|/spdx|/log|/alerts)?", path)
+                                                               "finished", "error", "summary", "commit", "kind")} for j in items])
+        m = re.fullmatch(r"/api/scans/([0-9a-f]{32})(/report|/sbom|/spdx|/log|/alerts|/summary)?", path)
         if m:
             job = _jobs.get(m.group(1))
             if not job:
-                return self._err(404, "scan not found")
+                return self._err(404, "check not found")
             sub = m.group(2)
             if sub is None or sub == "/log":
                 return self._send(200, {k: job.get(k) for k in ("id", "repo", "ref", "status", "stage", "progress", "created",
@@ -170,6 +189,12 @@ class Handler(BaseHTTPRequestHandler):
             if sub == "/alerts":
                 af = SCANS / job["id"] / "alerts.json"
                 return self._send(200, json.loads(af.read_text("utf-8")) if af.exists() else [])
+            if sub == "/summary":
+                if not (SCANS / job["id"] / "report.json").exists():
+                    return self._err(404, "not ready")
+                safe = re.sub(r"[^\w.-]", "_", job["repo"].rstrip("/").split("/")[-1])
+                return self._send(200, to_summary_html(_report_with_changes(job)).encode("utf-8"), "text/html; charset=utf-8",
+                                  {"Content-Disposition": f'attachment; filename="{safe}-{(job.get("commit") or "")[:8]}-summary.html"'})
             if sub == "/spdx":
                 rf = SCANS / job["id"] / "report.json"
                 if not rf.exists():
@@ -186,7 +211,7 @@ class Handler(BaseHTTPRequestHandler):
                 safe = re.sub(r"[^\w.-]", "_", job["repo"].rstrip("/").split("/")[-1])
                 extra["Content-Disposition"] = f'attachment; filename="{safe}-{(job.get("commit") or "")[:8]}.cdx.json"'
             if sub == "/report":
-                return self._send(200, overrides.apply(json.loads(f.read_text("utf-8"))), "application/json", extra)
+                return self._send(200, _report_with_changes(job), "application/json", extra)
             report = overrides.apply(json.loads((f.parent / "report.json").read_text("utf-8")))
             bom = overrides.apply_to_bom(json.loads(f.read_text("utf-8")), report)
             return self._send(200, json.dumps(bom, indent=2).encode(), "application/json", extra)
@@ -201,7 +226,7 @@ class Handler(BaseHTTPRequestHandler):
         if rm:
             job = _jobs.get(rm.group(1))
             if not job or job["status"] != "done":
-                return self._err(404, "no finished scan with that id")
+                return self._err(404, "no finished check with that id")
             if job.get("checking"):
                 return self._err(409, "already checking")
             threading.Thread(target=_recheck, args=(job,), daemon=True).start()
@@ -254,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(404, "not found")
         job = _jobs[m.group(1)]
         if job["status"] in ("queued", "running"):
-            return self._err(409, "scan is still running")
+            return self._err(409, "check is still running")
         with _lock:
             _jobs.pop(job["id"], None)
         d = SCANS / job["id"]
@@ -270,7 +295,7 @@ class Handler(BaseHTTPRequestHandler):
         job = _jobs.get(jid)
         rf = SCANS / jid / "report.json"
         if not job or not rf.exists():
-            return self._err(404, "no finished scan with that id")
+            return self._err(404, "no finished check with that id")
         try:
             body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536)) or b"{}")
             text = {k: str(body.get(k) or "") for k in ("component", "advisory", "severity", "reason", "author", "expires")}
