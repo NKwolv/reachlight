@@ -53,7 +53,7 @@ def _now() -> str:
 def set_override(report: dict, component_key: str, advisory: str, severity: str, reason: str, author: str, expires: str) -> None:
     f = next((f for f in report["findings"] if f["component"] == component_key and f["id"] == advisory), None)
     if not f:
-        raise OverrideError("finding not found in this scan")
+        raise OverrideError("finding not found in this check")
     if f.get("malicious"):
         raise OverrideError("a malicious package cannot be downgraded; remove it")
     if severity not in SEVERITIES:

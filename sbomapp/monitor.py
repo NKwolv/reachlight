@@ -61,7 +61,7 @@ def recheck(report: dict, log=lambda m: None) -> list[dict]:
             f.update(component=k, component_name=comp["name"], component_version=comp.get("version"),
                      ecosystem=comp["ecosystem"], purl=comp["purl"], direct=comp.get("direct"), dev=comp.get("dev"),
                      reachability={**(comp.get("reachability") or {"state": "unknown", "confidence": "low"}),
-                                   "reason": "Published after the scan; reachability inherited from the component"},
+                                   "reason": "Published after the check; reachability inherited from the component"},
                      first_seen=now)
             new_findings.append(f)
     all_f = report["findings"] + new_findings
