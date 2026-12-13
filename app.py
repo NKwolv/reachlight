@@ -16,5 +16,7 @@ if __name__ == "__main__":
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
     if not a.no_browser:
-        threading.Timer(1.0, lambda: webbrowser.open(f"http://localhost:{a.port}")).start()
+        opener = threading.Timer(1.0, lambda: webbrowser.open(f"http://localhost:{a.port}"))
+        opener.daemon = True  # don't open a browser if the server fails to start
+        opener.start()
     serve(a.host, a.port)

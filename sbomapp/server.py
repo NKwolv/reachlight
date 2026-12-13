@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import re
+import socket
 import threading
 import time
 import traceback
@@ -267,12 +269,27 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, f.read_bytes(), ctype)
 
 
+class Server(ThreadingHTTPServer):
+    """Refuse to start on a port that is already served. On Windows, the default SO_REUSEADDR lets a
+    second process bind the same port and requests keep going to the older one."""
+    allow_reuse_address = os.name != "nt"  # elsewhere it only permits a quick restart
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def serve(host="127.0.0.1", port=8765):
     SCANS.mkdir(parents=True, exist_ok=True)
     _load_history()
     if monitor.monitor_interval_hours() > 0:
         threading.Thread(target=_monitor_loop, daemon=True).start()
-    httpd = ThreadingHTTPServer((host, port), Handler)
+    try:
+        httpd = Server((host, port), Handler)
+    except OSError as e:
+        raise SystemExit(f"Cannot start on port {port}: {e.strerror or e}. Is Reachlight already running? "
+                         "Stop it, or choose another port with --port.")
     httpd.allowed_hosts = {"localhost", "127.0.0.1", "::1", host.lower()}
     print(f"Reachlight {__version__} running at http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}")  # nosec B104 - only formats the printed URL; default bind is 127.0.0.1
     ok, why = ai_agent.available()
