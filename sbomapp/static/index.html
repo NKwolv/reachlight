@@ -42,7 +42,7 @@
     <div class="logo"><svg viewBox="0 0 24 24"><path d="M5 19 12 4l7 15"/><path d="M8 13h8"/></svg></div>
     <div>
       <div class="brand-name">Reachlight<span id="ver" class="brand-ver"></span></div>
-      <div class="brand-tag">Open-source SBOM · CVEs · EPSS · Reachability</div>
+      <div class="brand-tag">Find risky open-source code, and know what to fix first</div>
     </div>
   </div>
   <div class="head-right">
@@ -53,13 +53,13 @@
 <div class="layout">
   <aside class="side">
     <form id="scanForm" class="card" autocomplete="off">
-      <div class="card-title"><svg class="i"><use href="#i-scan"/></svg>New scan</div>
+      <div class="card-title"><svg class="i"><use href="#i-scan"/></svg>Check a project</div>
       <div class="seg" role="tablist">
         <button type="button" class="active" data-kind="git"><svg class="i"><use href="#i-git"/></svg>Repository</button>
         <button type="button" data-kind="image"><svg class="i"><use href="#i-box"/></svg>Container image</button>
       </div>
       <div id="gitFields">
-        <label class="field">Repository
+        <label class="field">GitHub repository
           <div class="input-wrap"><svg class="i"><use href="#i-git"/></svg><input id="repo" placeholder="owner/repo or https://github.com/…"></div>
         </label>
         <label class="field">Branch, tag or commit <span class="hint">· optional</span>
@@ -80,40 +80,39 @@
         </label>
       </details>
 
-      <div class="section">
-        <div class="section-h"><svg class="i"><use href="#i-layers"/></svg>Scope</div>
-        <label class="toggle"><input type="checkbox" class="switch" id="includeDev"><span>Include dev &amp; test dependencies</span></label>
-        <label class="toggle"><input type="checkbox" class="switch" id="licenseLookup" checked><span>Look up licences<span class="t-desc">via deps.dev</span></span></label>
-        <label class="toggle"><input type="checkbox" class="switch" id="strictOss"><span>Strict OSS<span class="t-desc">drop components with an unknown licence</span></span></label>
+      <div class="section" id="aiFields">
+        <div class="section-h"><svg class="i"><use href="#i-spark"/></svg>AI reachability agent</div>
+        <label class="toggle"><input type="checkbox" class="switch" id="aiAgent"><span>Ask AI to double-check the riskiest findings<span class="t-desc" id="aiNote"></span></span></label>
+        <div class="info-note">Source code the agent reads is sent to Anthropic. AI verdicts can be wrong, so review the evidence.</div>
       </div>
 
       <details class="section">
-        <summary class="section-h"><svg class="i"><use href="#i-sliders"/></svg>Binaries, C/C++ &amp; build tools<svg class="i chev"><use href="#i-chev"/></svg></summary>
+        <summary class="section-h"><svg class="i"><use href="#i-sliders"/></svg>More options<svg class="i chev"><use href="#i-chev"/></svg></summary>
+        <div class="opt-h">What to include</div>
+        <label class="toggle"><input type="checkbox" class="switch" id="includeDev"><span>Include dev &amp; test dependencies</span></label>
+        <label class="toggle"><input type="checkbox" class="switch" id="licenseLookup" checked><span>Look up licences<span class="t-desc">via deps.dev</span></span></label>
+        <label class="toggle"><input type="checkbox" class="switch" id="strictOss"><span>Strict OSS<span class="t-desc">drop components with an unknown licence</span></span></label>
+        <div class="opt-h">Compiled files and build tools</div>
         <label class="toggle"><input type="checkbox" class="switch" id="netIdentify" checked><span>Identify binaries &amp; vendored code online<span class="t-desc">sends file hashes (never contents) to Maven Central and OSV</span></span></label>
         <label class="toggle"><input type="checkbox" class="switch" id="nvdLookup" checked><span>Check binaries &amp; C/C++ against NVD<span class="t-desc">set NVD_API_KEY for faster lookups</span></span></label>
         <label class="toggle"><input type="checkbox" class="switch" id="buildTools"><span>Resolve full trees with build tools<span class="t-desc">go, mvn, gradle or dotnet if installed</span></span></label>
         <div class="warn-note"><svg class="i" style="width:15px;height:15px;color:var(--high)"><use href="#i-alert"/></svg><span>Maven, Gradle and .NET run the repo's build configuration. Use only on repositories you trust.</span></div>
-      </details>
-
-      <div class="section" id="aiFields">
-        <div class="section-h"><svg class="i"><use href="#i-spark"/></svg>AI reachability agent</div>
-        <label class="toggle"><input type="checkbox" class="switch" id="aiAgent"><span>Let Claude investigate the riskiest findings<span class="t-desc" id="aiNote"></span></span></label>
-        <div class="info-note">Source code the agent reads is sent to Anthropic. AI verdicts can be wrong, so review the evidence.</div>
+        <div class="opt-h">AI limits</div>
         <div class="row2">
           <label class="field">Max findings<input id="aiMax" type="number" min="1" max="50" value="10" style="margin-top:6px"></label>
           <label class="field">Effort
             <select id="aiEffort" style="margin-top:6px"><option>low</option><option>medium</option><option selected>high</option><option>xhigh</option></select>
           </label>
         </div>
-      </div>
+      </details>
 
-      <button type="submit" id="scanBtn" class="btn-primary"><svg class="i"><use href="#i-scan"/></svg><span>Scan repository</span></button>
+      <button type="submit" id="scanBtn" class="btn-primary"><svg class="i"><use href="#i-scan"/></svg><span>Check my project</span></button>
       <p id="formErr" class="error small" hidden></p>
     </form>
 
     <div class="card">
-      <div class="card-title"><svg class="i"><use href="#i-history"/></svg>Recent scans</div>
-      <ul id="history" class="history"><li class="empty-hist">No scans yet. Start one above.</li></ul>
+      <div class="card-title"><svg class="i"><use href="#i-history"/></svg>Your recent checks</div>
+      <ul id="history" class="history"><li class="empty-hist">Nothing here yet. Your checks show up after the first one.</li></ul>
     </div>
   </aside>
 
@@ -121,15 +120,25 @@
     <section id="empty" class="fade-in">
       <div class="hero">
         <span class="eyebrow"><svg class="i" style="width:14px;height:14px"><use href="#i-beam"/></svg>Reachlight</span>
-        <h1>Find the vulnerabilities <em>your code can actually reach</em>.</h1>
-        <p>Point Reachlight at a GitHub repository. It inventories every third-party open-source component, from lockfiles
-          and manifests to vendored C/C++ and committed binaries, and produces a CycloneDX 1.6 SBOM ranked by real-world risk.</p>
+        <h1>Is your project <em>safe to ship</em>?</h1>
+        <p>Paste a GitHub link. Reachlight finds the open-source parts your project relies on, shows which have known security
+          problems, and tells you what to fix first.</p>
+        <div class="tryrow"><span>Try an example:</span>
+          <button type="button" class="try" data-kind="git" data-value="OWASP/NodeGoat">OWASP/NodeGoat</button>
+          <button type="button" class="try" data-kind="git" data-value="we45/Vulnerable-Flask-App">Vulnerable Flask app</button>
+          <button type="button" class="try" data-kind="image" data-value="alpine:3.14">alpine:3.14 image</button>
+        </div>
+      </div>
+      <div class="howto">
+        <div class="hstep s1"><span class="hnum">1</span><div><h3>Paste a link</h3><p>A GitHub repository or a container image.</p></div></div>
+        <div class="hstep s2"><span class="hnum">2</span><div><h3>Wait a few seconds</h3><p>We list the parts and check them for known problems.</p></div></div>
+        <div class="hstep s3"><span class="hnum">3</span><div><h3>Fix what matters</h3><p>Start with the red items. We suggest which version to upgrade to.</p></div></div>
       </div>
       <div class="features">
-        <div class="feature"><div class="ic"><svg class="i"><use href="#i-box"/></svg></div><h3>OSS-only SBOM</h3><p>CycloneDX 1.6 with purls, licences, hashes and dependency graph. First-party and non-OSS code is left out, with reasons.</p></div>
-        <div class="feature"><div class="ic"><svg class="i"><use href="#i-bug"/></svg></div><h3>CVE details</h3><p>OSV.dev and NVD advisories with CVSS, CWEs, fixed versions and the nearest safe upgrade.</p></div>
-        <div class="feature"><div class="ic"><svg class="i"><use href="#i-flame"/></svg></div><h3>EPSS &amp; KEV</h3><p>Exploit probability and percentile from FIRST, plus CISA's Known Exploited Vulnerabilities.</p></div>
-        <div class="feature"><div class="ic"><svg class="i"><use href="#i-target"/></svg></div><h3>Reachability</h3><p>Import, dependency-graph and vulnerable-symbol analysis, with file:line evidence. An optional Claude agent traces call paths.</p></div>
+        <div class="feature"><div class="ic"><svg class="i"><use href="#i-box"/></svg></div><h3>What's inside</h3><p>CycloneDX 1.6 with purls, licences, hashes and dependency graph. First-party and non-OSS code is left out, with reasons.</p></div>
+        <div class="feature"><div class="ic"><svg class="i"><use href="#i-bug"/></svg></div><h3>Known problems</h3><p>OSV.dev and NVD advisories with CVSS, CWEs, fixed versions and the nearest safe upgrade.</p></div>
+        <div class="feature"><div class="ic"><svg class="i"><use href="#i-flame"/></svg></div><h3>Being attacked?</h3><p>Exploit probability and percentile from FIRST, plus CISA's Known Exploited Vulnerabilities.</p></div>
+        <div class="feature"><div class="ic"><svg class="i"><use href="#i-target"/></svg></div><h3>Does it affect you?</h3><p>Import, dependency-graph and vulnerable-symbol analysis, with file:line evidence. An optional Claude agent traces call paths.</p></div>
       </div>
       <div class="card">
         <h3 class="card-sub">Supported sources</h3>
@@ -166,6 +175,7 @@
       <div id="scanErr" class="alert" hidden></div>
 
       <div id="results" hidden class="fade-in">
+        <div id="verdict" class="verdict"></div>
         <div id="malBanner" class="banner danger" hidden></div>
 
         <section class="block">

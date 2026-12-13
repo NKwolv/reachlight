@@ -91,6 +91,14 @@ async function init() {
   $("#fGroup").addEventListener("input", renderFindings);
   $$("[data-goto]").forEach((b) => b.addEventListener("click", () => { showTab(b.dataset.goto); $(".tabs").scrollIntoView({ behavior: "smooth" }); }));
   $("#scanForm").addEventListener("submit", startScan);
+  $$(".try").forEach((b) => b.addEventListener("click", () => {
+    $(`.seg button[data-kind="${b.dataset.kind}"]`).click();
+    $(b.dataset.kind === "image" ? "#image" : "#repo").value = b.dataset.value;
+    const go = $("#scanBtn");
+    go.classList.remove("nudge"); void go.offsetWidth; go.classList.add("nudge");
+    go.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    go.focus();
+  }));
   $$(".tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
   ["#fSearch", "#fPriority", "#fSeverity", "#fReach", "#fKev", "#fProd"].forEach((s) => $(s).addEventListener("input", renderFindings));
   ["#cSearch", "#cEco", "#cVuln", "#cDirect"].forEach((s) => $(s).addEventListener("input", renderComponents));
@@ -258,6 +266,31 @@ async function recheck() {
   } catch (e) { alert(e.message); }
 }
 
+// One-sentence, plain-language answer at the top of the results.
+function renderVerdict() {
+  const s = state.report.summary, p = s.by_priority, total = state.report.findings.length;
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  let tone = "good", ic = "shield", title = "No known problems found";
+  let text = "We found no published vulnerabilities. That is not a guarantee of safety.";
+  if (s.malicious || p.P1) {
+    tone = "bad"; ic = "alert"; title = "Needs your attention now";
+    text = `${plural(p.P1, "urgent issue")}${s.malicious ? ", including a malicious package" : ""}. Fix before you ship.`;
+  } else if (p.P2) {
+    tone = "warn"; ic = "flame"; title = "Some fixes to plan";
+    text = `Nothing urgent, but ${plural(p.P2, "issue")} should be scheduled soon.`;
+  } else if (total) {
+    tone = "ok"; ic = "check"; title = "Mostly fine";
+    text = `Only lower-priority issues (${total}). Tidy them up during routine upgrades.`;
+  }
+  const v = $("#verdict");
+  v.className = `verdict ${tone}`;
+  v.innerHTML = `<div class="v-ic">${icon(ic)}</div><div class="v-body"><h2>${esc(title)}</h2><p>${esc(text)}</p>
+      <p class="v-sub">${plural(s.components, "open-source part")} checked · ${plural(s.unique_vulns, "known issue")}</p></div>
+      ${total ? '<button type="button" class="btn v-btn">Show me what to fix</button>' : ""}`;
+  const btn = $(".v-btn", v);
+  if (btn) btn.addEventListener("click", () => $("#lanes").scrollIntoView({ behavior: "smooth", block: "center" }));
+}
+
 function renderReport() {
   const r = state.report, s = r.summary;
   $("#results").hidden = false;
@@ -291,6 +324,7 @@ function renderReport() {
   bindTooltips($("#tiles"));
   stack("#sevBar", "#sevLegend", SEV.map((k) => [cap(k), s.by_severity[k] || 0, SEVCOLOR[k]]));
   stack("#reachBar", "#reachLegend", Object.entries(REACH).map(([k, v]) => [v.label, s.by_reachability[k] || 0, v.color]));
+  renderVerdict();
   renderLanes();
   renderFixPlan();
   renderMalBanner();
