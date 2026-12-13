@@ -1,5 +1,5 @@
-# Secret and code scanning. GitHub's own secret scanning and CodeQL need a paid plan on private
-# repositories, so these free tools run instead.
+# Secret and code scanning that also works if this repository is made private.
+# CodeQL runs separately, in codeql.yml.
 name: Security
 on:
   push:
