@@ -55,17 +55,19 @@
   <aside class="side">
     <nav id="viewNav" class="card sidenav" aria-label="Results">
       <button id="newCheck" class="btn btn-primary" type="button"><svg class="i"><use href="#i-scan"/></svg>New check</button>
+      <a class="allproj" href="#">&larr; All projects</a>
       <div class="navlist">
         <button type="button" data-view="summary" class="active" aria-current="page"><svg class="i"><use href="#i-shield"/></svg><span><b>Summary</b><small>Can we ship?</small></span></button>
         <button type="button" data-view="fix"><svg class="i"><use href="#i-download"/></svg><span><b>Fix</b><small>What to change</small></span></button>
         <button type="button" data-view="investigate"><svg class="i"><use href="#i-target"/></svg><span><b>Investigate</b><small>Is it real?</small></span></button>
+        <button type="button" data-view="automate"><svg class="i"><use href="#i-spark"/></svg><span><b>Automate</b><small>Gates and alerts</small></span></button>
       </div>
     </nav>
     <form id="scanForm" class="card" autocomplete="off">
       <div class="card-title"><svg class="i"><use href="#i-scan"/></svg>Check a project</div>
-      <div class="seg" role="tablist">
-        <button type="button" class="active" data-kind="git"><svg class="i"><use href="#i-git"/></svg>Repository</button>
-        <button type="button" data-kind="image"><svg class="i"><use href="#i-box"/></svg>Container image</button>
+      <div class="seg" role="group" aria-label="What to check">
+        <button type="button" class="active" aria-pressed="true" data-kind="git"><svg class="i"><use href="#i-git"/></svg>Repository</button>
+        <button type="button" aria-pressed="false" data-kind="image"><svg class="i"><use href="#i-box"/></svg>Container image</button>
       </div>
       <div id="gitFields">
         <label class="field">GitHub repository
@@ -127,6 +129,9 @@
 
   <main id="main" tabindex="-1">
     <section id="empty" class="fade-in">
+      <div id="guide" class="card guide" hidden></div>
+      <div id="portfolio" hidden></div>
+      <div id="welcome">
       <div class="hero">
         <span class="eyebrow"><svg class="i" style="width:14px;height:14px"><use href="#i-beam"/></svg>Reachlight</span>
         <h1>Is your project <em>safe to ship</em>?</h1>
@@ -159,6 +164,7 @@
           <span class="eco">.jar · .war · .nupkg</span><span class="eco">.dll · .so · .dylib</span><span class="eco">Container images</span><span class="eco">Debian · Ubuntu · Alpine · Wolfi · Rocky · Alma</span>
         </div>
       </div>
+      </div>
     </section>
 
     <section id="scanView" hidden>
@@ -174,6 +180,8 @@
               <a id="dlSbom" href="#">CycloneDX SBOM</a>
               <a id="dlSpdx" href="#">SPDX</a>
               <a id="dlReport" href="#">Report JSON</a>
+              <a id="dlVex" href="#">VEX (CycloneDX)</a>
+              <a id="dlOpenVex" href="#">VEX (OpenVEX)</a>
             </div>
           </details>
           <button id="delScan" class="btn btn-danger" type="button" title="Delete this check" aria-label="Delete this check"><svg class="i"><use href="#i-trash"/></svg></button>
@@ -194,11 +202,20 @@
         <div id="view-summary" class="view">
           <div id="verdict" class="verdict"></div>
           <div id="malBanner" class="banner danger" hidden></div>
+          <div id="secretBanner" class="banner danger" hidden></div>
+          <div id="nextStep" class="card next" hidden></div>
           <div class="card"><h3 class="card-sub">Biggest risks</h3><ol id="topThree" class="topthree"></ol></div>
           <div class="sumrow">
             <div class="card"><h3 class="card-sub">Work needed</h3><div id="effort"></div></div>
             <div class="card"><h3 class="card-sub">Since the last check</h3><div id="trend"></div></div>
           </div>
+          <div class="card" id="askCard"><h3 class="card-sub">Ask about this report</h3>
+            <div class="askrow"><button type="button" class="try">What should I fix this week?</button><button type="button" class="try">Which problems can my code actually reach?</button><button type="button" class="try">Explain the top risk for a product manager.</button></div>
+            <form id="askForm"><label class="sr-only" for="askInput">Your question</label>
+              <textarea id="askInput" rows="2" maxlength="500" required placeholder="Ask in your own words"></textarea>
+              <button type="submit" class="btn btn-primary" id="askBtn">Ask Claude</button></form>
+            <p class="small muted" id="askNote">Sends this report's findings (package names, versions and advisory IDs, not your code) to Anthropic and uses your API key.</p>
+            <div id="askAnswer" class="answer" role="status"></div><p class="small muted" id="askMeta"></p></div>
           <p class="sum-actions"><a class="btn btn-primary" id="sumDownload" href="#"><svg class="i"><use href="#i-download"/></svg>Download one-page summary</a>
             <button type="button" class="btn btn-ghost" id="copyLink">Copy link</button>
             <button type="button" class="btn btn-ghost" id="printBtn"><svg class="i"><use href="#i-file"/></svg>Print or save as PDF</button>
@@ -217,12 +234,52 @@
           </div>
         </div>
 
+        <div id="view-automate" class="view" hidden>
+          <h2 class="sr-only">Automate</h2>
+          <div class="card">
+            <h3 class="card-sub">Release check</h3>
+            <p class="small muted">Choose what should block a release, try it on this check, then download the rules for CI. Recorded decisions (accepted or not affected) are excused.</p>
+            <form id="gateForm" class="gateform">
+              <fieldset><legend>Block on priority</legend>
+                <label><input type="checkbox" name="prio" value="P1" checked> Act now</label>
+                <label><input type="checkbox" name="prio" value="P2"> Plan next</label>
+                <label><input type="checkbox" name="prio" value="P3"> Backlog</label></fieldset>
+              <fieldset><legend>Also block on</legend>
+                <label><input type="checkbox" name="malicious" checked> Malicious packages</label>
+                <label><input type="checkbox" name="secrets" checked> Committed secrets</label>
+                <label><input type="checkbox" name="licence"> Non-open-source licences</label>
+                <label><input type="checkbox" name="typosquat"> Possible typosquats</label></fieldset>
+              <fieldset><legend>Levels</legend>
+                <label>Known exploited (KEV)<select name="kev"><option value="live">on code you use</option><option value="any">anywhere</option><option value="off">don't block</option></select></label>
+                <label>AI-BOM risks<select name="ai_risk"><option value="high">high only</option><option value="medium">medium and high</option><option value="low">any</option><option value="off">don't block</option></select></label></fieldset>
+              <p><button type="submit" class="btn btn-primary">Test these rules</button>
+                <button type="button" class="btn btn-ghost" id="gateDownload">Download reachlight-policy.json</button></p>
+            </form>
+            <div id="gateResult" role="status"></div>
+          </div>
+          <div class="card">
+            <h3 class="card-sub">Check every pull request</h3>
+            <p>A GitHub Actions workflow that scans the base branch and the pull request, comments only on what the change adds, and fails on blocking new risks.</p>
+            <ol class="small"><li>Put Reachlight in <code>tools/reachlight</code> in your repository.</li><li>Save the workflow as <code>.github/workflows/reachlight-pr.yml</code>.</li><li>Add your <code>reachlight-policy.json</code> at the root.</li></ol>
+            <p><button type="button" class="btn btn-primary" id="ciDownload">Download workflow</button> <button type="button" class="btn btn-ghost" id="ciShow">Show or hide it</button></p>
+            <pre id="ciYaml" class="diff" tabindex="0" aria-label="Workflow file" hidden></pre>
+          </div>
+          <div class="card">
+            <h3 class="card-sub">Alerts</h3>
+            <p class="small muted">Sent when a re-check finds a change, or a new check finds something new to act on now. Set these before starting the server; secrets are never typed into this page.</p>
+            <ul id="channelList" class="channels"></ul>
+            <p><button type="button" class="btn btn-ghost" id="alertTest">Send a test alert</button> <span id="alertOut" class="small" role="status"></span></p>
+          </div>
+        </div>
+
         <div id="view-investigate" class="view" hidden>
+        <h2 class="sr-only">Investigate findings</h2>
         <div id="alertsBox" class="card alerts" hidden><h3 class="card-sub">Alerts since the check</h3><ul id="alertsList" class="alert-list"></ul></div>
         <nav class="tabs">
           <button type="button" data-tab="findings" class="active" aria-pressed="true">Vulnerabilities <span id="cntFindings" class="count"></span></button>
           <button type="button" data-tab="components" aria-pressed="false">Components <span id="cntComponents" class="count"></span></button>
           <button type="button" data-tab="aibom" aria-pressed="false">AI-BOM <span id="cntAi" class="count"></span></button>
+          <button type="button" data-tab="secrets" aria-pressed="false">Secrets <span id="cntSecrets" class="count"></span></button>
           <button type="button" data-tab="excluded" aria-pressed="false">Excluded <span id="cntExcluded" class="count"></span></button>
           <button type="button" data-tab="sources" aria-pressed="false">Sources &amp; method</button>
         </nav>
@@ -237,7 +294,36 @@
             <label class="chk"><input type="checkbox" id="fKev">KEV only</label>
             <label class="chk"><input type="checkbox" id="fProd">Hide test-only</label>
             <label class="chk"><input type="checkbox" id="fGroup" checked>Group by priority</label>
+            <label class="chk"><input type="checkbox" id="fAccepted">Hide decided</label>
           </div>
+          <div class="savedrow">
+            <select id="fSaved" aria-label="Saved filters"></select>
+            <button type="button" class="linkish" id="fDelete" hidden>Delete this filter</button>
+            <form id="fSaveForm"><input id="fSaveName" maxlength="40" placeholder="Name these filters" aria-label="Name for the current filters"><button type="submit" class="btn btn-ghost">Save</button></form>
+          </div>
+          <div id="bulkBar" class="bulkbar" role="group" aria-label="Actions for selected findings">
+            <span id="bulkCount" role="status"></span>
+            <button type="button" class="linkish" id="bulkAll">Select all shown</button>
+            <button type="button" class="linkish" id="bulkNone" data-needs>Clear</button>
+            <span class="bulk-gap"></span>
+            <button type="button" class="btn btn-ghost" data-action="severity" data-needs>Change severity</button>
+            <button type="button" class="btn btn-ghost" data-action="accept" data-needs>Accept risk</button>
+            <button type="button" class="btn btn-ghost" data-action="not_affected" data-needs>Mark not affected</button>
+            <button type="button" class="btn btn-ghost" data-action="unaccept" data-needs>Remove decision</button>
+            <button type="button" class="btn btn-ghost" id="bulkCsv" data-needs>Export CSV</button>
+          </div>
+          <form id="bulkForm" class="card ovr bulkform" hidden>
+            <h3 class="card-sub" id="bulkTitle"></h3><p class="small muted" id="bulkHint"></p>
+            <label id="bulkSeverityRow">New severity<select name="severity"><option value="">Choose…</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+            <label id="bulkJustRow">Why is it not affected?<select name="justification"><option value="">Choose…</option>
+              <option value="code_not_present">The vulnerable code isn't included</option><option value="code_not_reachable">Our code never runs the vulnerable part</option>
+              <option value="requires_configuration">It needs a setting we don't use</option><option value="requires_dependency">It needs a component we don't have</option>
+              <option value="requires_environment">It needs an environment we don't run</option><option value="protected_by_mitigating_control">Another control blocks it</option></select></label>
+            <label id="bulkReasonRow">Reason<textarea name="reason" rows="2" minlength="10" maxlength="1000"></textarea></label>
+            <label>Your name<input name="author" required maxlength="80"></label>
+            <label id="bulkExpiresRow">Expires<input type="date" name="expires"></label>
+            <p><button type="submit" class="btn btn-primary">Apply</button> <button type="button" class="linkish" id="bulkCancel">Cancel</button> <span class="error small" id="bulkError" role="alert"></span></p>
+          </form>
           <div class="tablewrap">
             <table id="findingsTable" class="grid" aria-label="Vulnerabilities">
               <thead><tr>
@@ -276,6 +362,10 @@
         <div id="tab-aibom" class="tab" hidden>
           <p class="view-intro">AI models, datasets and libraries found in this project. Model files are inspected without being loaded. Training data and intended use can't be worked out from code.</p>
           <div id="aiInventory"></div>
+        </div>
+        <div id="tab-secrets" class="tab" hidden>
+          <p class="view-intro">Credentials written into the project's files. The values are never stored or shown.</p>
+          <div id="secretList"></div>
         </div>
         <div id="tab-excluded" class="tab" hidden>
           <p class="muted small" style="margin:0 0 10px">Left out of the OSS-only SBOM: first-party code, non-registry sources, non-OSS licences, unidentified binaries and, unless enabled, dev-only dependencies.</p>
@@ -353,7 +443,17 @@
   </div>
   <div id="panelBody" class="panel-body"></div>
 </aside>
+<dialog id="prDialog" class="prdialog" aria-labelledby="prTitle">
+  <div class="prhead"><h2 id="prTitle"></h2><button type="button" class="btn btn-ghost" id="prClose">Close</button></div>
+  <div id="prPreview" role="status"></div>
+  <form id="prForm"><label class="field">GitHub token <span class="hint" id="prTokenHint"></span><input type="password" id="prToken" autocomplete="off" placeholder="fine-grained token: contents and pull requests, write"></label>
+    <p class="small muted">Used for this request only and never stored.</p>
+    <p><button type="submit" class="btn btn-primary" id="prCreate">Create pull request</button></p></form>
+  <p class="error small" id="prError" role="alert"></p>
+</dialog>
 <div id="tooltip" role="tooltip"></div>
+<script src="/static/extras.js"></script>
+<script src="/static/automate.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

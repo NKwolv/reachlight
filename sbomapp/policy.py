@@ -11,6 +11,8 @@ Policy file (JSON):
     "epss_live": null,                 // live findings with EPSS >= p (0..1)
     "non_oss_licence": false,          // components excluded for a non-OSS licence
     "typosquat": false,                // possible typosquats
+    "ai_risk": "off",                  // AI-BOM risks at this level or above: "high" | "medium" | "low" | "off"
+    "secrets": false,                  // committed credentials outside test folders
     "include_test_only": false         // count findings only used from tests
   },
   "ignore": [
@@ -25,7 +27,8 @@ from datetime import date
 
 DEFAULT_POLICY = {
     "fail_on": {"priorities": ["P1"], "kev": "live", "malicious": True, "reachable_severity": "off",
-                "min_risk": None, "epss_live": None, "non_oss_licence": False, "typosquat": False, "include_test_only": False},
+                "min_risk": None, "epss_live": None, "non_oss_licence": False, "typosquat": False, "include_test_only": False,
+                "ai_risk": "off", "secrets": False},
     "ignore": [],
 }
 SEV_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1, "none": 0, "unknown": 0}
@@ -79,9 +82,10 @@ def evaluate(report: dict, policy: dict) -> dict:
             reasons.append(f"EPSS {f['epss']:.2f} on a live path")
         if not reasons:
             continue
+        decision = f.get("not_affected") or f.get("accepted")  # recorded in the app, with an expiry
         item = {"id": f["id"], "package": f["component_name"], "version": f.get("component_version"), "priority": f.get("priority"),
                 "severity": f["severity"], "reachability": r.get("state"), "reasons": reasons, "fix": f.get("recommended_version")}
-        ig = _ignored(f, policy.get("ignore") or [], today)
+        ig = _ignored(f, policy.get("ignore") or [], today) or decision
         (ignored if ig else violations).append({**item, "ignore_reason": ig.get("reason") if ig else None})
     if fo.get("non_oss_licence"):
         for e in report.get("excluded", []):
@@ -94,6 +98,19 @@ def evaluate(report: dict, policy: dict) -> dict:
                 if fl["type"] == "typosquat":
                     violations.append({"id": "TYPOSQUAT", "package": c["name"], "version": c["version"], "priority": "-",
                                        "severity": "-", "reachability": "-", "reasons": [fl["detail"]], "fix": None})
+    def other(ident, where, reason):
+        violations.append({"id": ident, "package": where, "version": "", "priority": "-", "severity": "-",
+                           "reachability": "-", "reasons": [reason], "fix": None})
+    level = fo.get("ai_risk")
+    if level and level != "off":
+        rank = {"low": 1, "medium": 2, "high": 3}
+        for r in (report.get("aibom") or {}).get("risks", []):
+            if rank.get(r["level"], 0) >= rank.get(level, 9):
+                other("AI-RISK", f"{r['file']}:{r['line']}", r["title"])
+    if fo.get("secrets"):
+        for sec in report.get("secrets") or []:
+            if not sec["test_file"]:
+                other("SECRET", f"{sec['file']}:{sec['line']}", sec["kind"])
     return {"passed": not violations, "violations": violations, "ignored": ignored}
 
 

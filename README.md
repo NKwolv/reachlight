@@ -62,6 +62,18 @@ removed, or the advisory was withdrawn.
 **Check again** is at the bottom of **Investigate**. For a private repository, open **Private repository** in the form
 and paste a read-only access token; it is used for the clone only and not stored.
 
+### Working through findings
+
+- **All projects** (the home page) lists every project worst first, with trend and **overdue** fixes: still open longer
+  than 7 days (Act now), 30 (Plan next) or 90 (Backlog) since Reachlight first saw it.
+- A finding shows **why it has its score**, what would lower it, and the **path** that brings the package into your project
+  (only where the project's files record which package needs which).
+- **Select several findings** to change severity, **accept the risk** (with a reason and expiry; priority and counts stay,
+  it stops counting as overdue and the SBOM says `will_not_fix`) or export CSV.
+- **Saved filters** and ticks are kept in your browser.
+- **Ask about this report** sends the findings (not your code) to Claude and uses your API key.
+- First time? The home page offers a three-step guided check.
+
 ### Changing a finding's severity
 
 Open a finding in **Investigate** and use **Change severity**.
@@ -233,6 +245,38 @@ proven safe.
 
 Detection is pattern-based: names built at run time or kept in configuration can be missed. Training data, evaluation
 and intended use can't be derived from code. Container image scans don't extract model files.
+
+## Automation
+
+The **Automate** view and the CLI cover the steps after a check.
+
+| Feature | In the app | On the command line |
+|---|---|---|
+| Upgrade pull request | **Fix → Open pull request…** (preview, then confirm) | — |
+| Release rules | **Automate → Release check**; download `reachlight-policy.json` | `--policy`, `--fail-on-ai high`, `--fail-on-secrets` |
+| Pull-request check | **Automate → Check every pull request** | `--baseline base.json --pr-comment comment.md` |
+| VEX | **Download** menu; **Mark not affected** on selected findings | `--vex`, `--openvex` |
+| Secret scanning | **Investigate → Secrets** | included in every scan |
+| Alerts | **Automate → Alerts** | `recheck --notify` |
+
+**Pull requests** work for direct dependencies of github.com repositories declared in `requirements*.txt`,
+`package.json` or `pom.xml`. They need a token with contents and pull-request write access, typed in the dialog (not
+stored) or set as `REACHLIGHT_GITHUB_TOKEN`. No repository code runs; for npm the lockfile is regenerated with
+`--ignore-scripts`. Let the pull request's CI run the tests.
+
+**The pull-request workflow** ([docs/github-actions-pr.yml](docs/github-actions-pr.yml)) judges only what the change
+adds, and takes the checker and the rules from the base branch.
+
+**VEX** says `not_affected` only where a person recorded it, with a justification and an expiry. Automated reachability
+results are exported as under investigation.
+
+**Secret scanning** looks at the current files, not Git history, using patterns, so it misses some and can flag
+placeholders. Values are never stored.
+
+**Alerts** are configured with environment variables before the server starts: `REACHLIGHT_SLACK_WEBHOOK`,
+`REACHLIGHT_TEAMS_WEBHOOK`, or `REACHLIGHT_SMTP_HOST`, `_SMTP_PORT`, `_SMTP_USER`, `_SMTP_PASSWORD`,
+`REACHLIGHT_ALERT_FROM` and `_ALERT_TO`. `REACHLIGHT_URL` adds a link. They are sent for changes found by a re-check
+and for new "Act now" findings.
 
 ## Monitoring
 

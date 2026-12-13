@@ -121,6 +121,10 @@ The **Resolve full trees with build tools** option runs tools installed on your 
 | Container registries (Docker Hub, GHCR, Quay…) | Image pull requests (+ your registry token if given) | Image scans |
 | Dependency-Track (`DTRACK_URL`) | The full CycloneDX SBOM, including vulnerabilities | Only when `DTRACK_URL` + `DTRACK_API_KEY` are set |
 | `api.osv.dev`, `api.first.org`, `cisa.gov` (re-checks) | Same as a scan: package coordinates and CVE IDs | Automatic re-checks every 24 h while the server runs (`REACHLIGHT_MONITOR_HOURS=0` turns them off) |
+| `api.anthropic.com` (questions) | Up to 40 findings from a report (package names, versions, advisory IDs and summaries) and your question; no source code | Only when you press **Ask Claude** |
+| Slack, Teams or your mail server | Project name, advisory IDs, package names and what changed | Only when you configure an alert channel |
+| `api.github.com` (pull requests) | Reads the manifest files; on confirm, pushes a branch with the version change and opens a pull request. Your token is used for the request and not stored | Only when you press **Open pull request** |
+| `registry.npmjs.org` | Package names while regenerating a lockfile | npm pull requests |
 | `huggingface.co` | IDs of models and datasets named in the scanned code | When the AI-BOM finds any and licence lookup is on (turn off with **Look up licences** or `--no-licenses`) |
 | `services.nvd.nist.gov` | Product names / CPEs and versions of binaries and C/C++ packages (+ `NVD_API_KEY` if set) | "Check binaries & C/C++ against NVD" |
 

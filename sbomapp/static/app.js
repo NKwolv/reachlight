@@ -50,7 +50,7 @@ const prioWord = (p) => PRIO[p]?.label || p;
 const prioTag = (p) => `<span class="prio prio-${p}">${esc(prioWord(p))}</span>`;
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const isNew = (f) => f.change === "new" || !!f.first_seen;
-const changeTag = (f) => (isNew(f) ? '<span class="tag new-tag">new</span>' : f.change === "open" ? '<span class="tag">still open</span>' : "");
+const changeTag = (f) => (f.not_affected ? '<span class="tag acc-tag">not affected</span>' : "") + (f.accepted ? '<span class="tag acc-tag">accepted</span>' : "") + (isNew(f) ? '<span class="tag new-tag">new</span>' : f.change === "open" ? '<span class="tag">still open</span>' : "");
 function duration(sec) {
   const s = Math.max(1, Math.round(sec));
   return s < 90 ? plural(s, "second") : plural(Math.round(s / 60), "minute");
@@ -106,7 +106,7 @@ async function init() {
   } catch (e) { /* optional */ }
   $$(".seg button").forEach((b) => b.addEventListener("click", () => {
     state.kind = b.dataset.kind;
-    $$(".seg button").forEach((x) => x.classList.toggle("active", x === b));
+    $$(".seg button").forEach((x) => { x.classList.toggle("active", x === b); x.setAttribute("aria-pressed", x === b); });
     $("#gitFields").hidden = state.kind !== "git";
     $("#imageFields").hidden = state.kind !== "image";
   }));
@@ -145,6 +145,7 @@ async function init() {
   }));
   $("#delScan").addEventListener("click", deleteScan);
   window.addEventListener("hashchange", route);
+  initExtras();
   await loadHistory();
   route();
 }
@@ -164,7 +165,7 @@ function showView(name) {
 function route() {
   const m = location.hash.match(/^#\/scan\/([0-9a-f]{32})$/);
   if (m) openScan(m[1]);
-  else { closePanel(); document.body.classList.remove("viewing"); if (state.poll) clearTimeout(state.poll); $("#empty").hidden = false; $("#scanView").hidden = true; state.current = null; markActive(); }
+  else { closePanel(); document.body.classList.remove("viewing", "home"); if (state.poll) clearTimeout(state.poll); $("#empty").hidden = false; $("#scanView").hidden = true; state.current = null; markActive(); renderHome(); }
 }
 
 // ---------------------------------------------------------------- history
@@ -226,6 +227,7 @@ async function loadHistory() {
     if (focused) $(`button[data-id="${focused}"]`, ul)?.focus();
   }
   markActive();
+  if (!state.current) renderHome();
 }
 function markActive() {
   $$("#history button[data-id]").forEach((b) => {
@@ -287,6 +289,7 @@ async function openScan(id) {
   if (state.current !== id) showView("summary");
   state.current = id; markActive();
   document.body.classList.add("viewing");
+  document.body.classList.remove("home");
   $("#empty").hidden = true; $("#scanView").hidden = false;
   let job;
   try { job = await api(`/api/scans/${id}`); } catch (e) { $("#scanErr").innerHTML = icon("alert") + esc(e.message); $("#scanErr").hidden = false; return; }
@@ -298,6 +301,8 @@ async function openScan(id) {
   $("#dlReport").href = `/api/scans/${id}/report`;
   $("#dlSummary").href = $("#sumDownload").href = `/api/scans/${id}/summary`;
   $("#dlSpdx").href = `/api/scans/${id}/spdx`;
+  $("#dlVex").href = `/api/scans/${id}/vex`;
+  $("#dlOpenVex").href = `/api/scans/${id}/vex?format=openvex`;
   state.job = job;
   $("#dlReport").setAttribute("download", `reachlight-report-${id.slice(0, 8)}.json`);
   const running = job.status === "queued" || job.status === "running";
@@ -440,6 +445,7 @@ function renderReport() {
   $("#manifestList").innerHTML = r.manifests.map((m) => `<li>${esc(m)}</li>`).join("") || "<li>none</li>";
   $("#warnList").innerHTML = r.warnings.map((m) => `<li>${esc(m)}</li>`).join("") || '<li class="muted">none</li>';
   renderFindings(); renderComponents(); renderExcluded(); renderFixed(); renderAiBom();
+  extrasOnReport();
   if (state.sel) renderPanel();
 }
 
@@ -626,10 +632,10 @@ function renderFindings() {
   if (!state.report) return;
   const q = $("#fSearch").value.trim().toLowerCase();
   const pr = picked("#fPriority"), sv = picked("#fSeverity"), rc = picked("#fReach");
-  const kev = $("#fKev").checked, prod = $("#fProd").checked, onlyNew = $("#fNew").checked;
+  const kev = $("#fKev").checked, prod = $("#fProd").checked, onlyNew = $("#fNew").checked, hideAcc = $("#fAccepted").checked;
   const rows = state.report.findings.filter((f) =>
     (!pr.size || pr.has(f.priority)) && (!sv.size || sv.has(f.severity)) && (!rc.size || rc.has(f.reachability?.state)) &&
-    (!kev || f.kev) && (!prod || !f.reachability?.test_only) && (!onlyNew || isNew(f)) &&
+    (!kev || f.kev) && (!prod || !f.reachability?.test_only) && (!onlyNew || isNew(f)) && (!hideAcc || !(f.accepted || f.not_affected)) &&
     (!q || [f.id, ...f.aliases, f.component_name, f.summary, ...(f.cwes || [])].join(" ").toLowerCase().includes(q)));
   const { key, dir } = state.sort;
   rows.sort((a, b) => { const x = sortVal(a, key), y = sortVal(b, key); return (x > y ? 1 : x < y ? -1 : 0) * dir || b.risk - a.risk; });
@@ -640,7 +646,7 @@ function renderFindings() {
   });
   const tb = $("#findingsTable tbody");
   if ($("#fGroup").checked) {
-    const narrowed = q || pr.size || sv.size || rc.size || kev || onlyNew;  // when filtering, show every matching group expanded
+    const narrowed = q || pr.size || sv.size || rc.size || kev || onlyNew || hideAcc;  // when filtering, show every matching group expanded
     tb.innerHTML = ["P1", "P2", "P3", "P4"].map((p) => {
       const g = rows.filter((f) => f.priority === p);
       if (!g.length) return "";
@@ -662,8 +668,9 @@ function renderFindings() {
     renderFindings();
     $(`tr.grp[data-p="${p}"] button`, tb)?.focus();
   }));
-  $$("tr.row", tb).forEach((tr) => tr.addEventListener("click", () => openPanel(tr.dataset.k)));
+  $$("tr.row", tb).forEach((tr) => tr.addEventListener("click", (e) => { if (!e.target.closest(".pick")) openPanel(tr.dataset.k); }));
   markSelected();
+  updateBulkBar();
 }
 
 function rowKey(f) { return f.component + "|" + f.id; }
@@ -681,7 +688,7 @@ function findingRow(f) {
   const epss = f.epss == null ? '<span class="muted">–</span>'
     : `<div class="epss">${pct(f.epss, 2)}<span class="epssbar"><span style="width:${Math.max(3, f.epss_percentile * 100)}%"></span></span></div><div class="risk">top ${(100 - f.epss_percentile * 100).toFixed(1)}%</div>`;
   return `<tr class="row" data-k="${esc(k)}">
-    <td>${prioTag(f.priority)}<div class="risk">risk ${f.risk}</div></td>
+    <td class="pickcell">${pickBox(f)}${prioTag(f.priority)}<div class="risk">risk ${f.risk}</div></td>
     <td><button type="button" class="vid" aria-haspopup="dialog">${esc(f.id)}</button>${f.kev ? '<span class="kev">KEV</span>' : ""}${f.malicious ? '<span class="mal">MALICIOUS</span>' : ""}${changeTag(f)}<div class="summary">${esc(f.summary)}</div></td>
     <td><span class="pkg">${esc(f.component_name)}</span> <span class="ver">${esc(f.component_version || "")}</span>
       <div class="sub2">${esc(f.ecosystem)} · ${f.direct ? "direct" : f.direct === false ? "transitive" : "–"}${f.dev ? " · dev" : ""}</div></td>
@@ -705,8 +712,9 @@ function renderPanel() {
   if (!f) return closePanel();
   $("#panelTitle").textContent = f.id;
   $("#panelSub").innerHTML = `${prioTag(f.priority)} <span class="pkg">${esc(f.component_name)}</span> <span class="ver">${esc(f.component_version || "")}</span> ${changeTag(f)}`;
-  $("#panelBody").innerHTML = (f.summary ? `<p class="panel-summary">${esc(f.summary)}</p>` : "") + findingDetail(f);
+  $("#panelBody").innerHTML = (f.summary ? `<p class="panel-summary">${esc(f.summary)}</p>` : "") + '<h3 class="sr-only">Details</h3>' + findingDetail(f);
   bindFindingActions($("#panelBody"));
+  loadPath(f);
   const keys = panelRows().map((tr) => tr.dataset.k), i = keys.indexOf(state.sel);
   $("#panelPos").textContent = i < 0 ? "" : `${i + 1} of ${keys.length}`;
   $("#panelPrev").disabled = i <= 0;
@@ -761,6 +769,8 @@ function findingDetail(f) {
        <div class="small muted">${pct(f.epss_percentile)} percentile · ${esc(f.epss_date)}</div>`;
   const fixedIn = (f.fixed_versions || []).join(", ") || (f.fixed_commits?.length ? "upstream commit " + f.fixed_commits[0].slice(0, 12) : "no fix published");
   return `<div class="grid2"><div>
+      ${whyCard(f)}
+      ${pathCard()}
       <div class="dcard"><h4>${icon("bug")}Description</h4><div class="desc">${esc(f.details || f.summary || "No description.")}</div></div>
       ${upgradeCard(f)}
       <div class="dcard"><h4>${icon("file")}Advisories &amp; fix sources</h4><ul class="refs">${sortedRefs(f).map((x) => `<li><span class="reftype ${x.kind[1]}">${x.kind[0]}</span><a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.url)}</a></li>`).join("")}

@@ -12,6 +12,7 @@ import threading
 from datetime import date, datetime, timedelta, timezone
 
 from .util import DATA_DIR
+from .vex import JUSTIFICATIONS
 
 PATH = DATA_DIR / "overrides.json"
 SEVERITIES = ("critical", "high", "medium", "low")
@@ -92,14 +93,90 @@ def remove_override(report: dict, component_key: str, advisory: str, author: str
         _save(d)
 
 
+def _check_note(reason: str, author: str, expires: str) -> dict:
+    reason, author = (reason or "").strip(), (author or "").strip()
+    if not 10 <= len(reason) <= 1000:
+        raise OverrideError("give a reason of 10 to 1000 characters")
+    if not 2 <= len(author) <= 80:
+        raise OverrideError("enter your name (2 to 80 characters)")
+    try:
+        until = date.fromisoformat(expires or "")
+    except ValueError:
+        raise OverrideError("choose an expiry date")
+    if not date.today() < until <= date.today() + timedelta(days=MAX_DAYS):
+        raise OverrideError(f"expiry must be in the future and within {MAX_DAYS} days")
+    return {"reason": reason, "author": author, "expires": until.isoformat(), "created": _now()}
+
+
+def bulk(report: dict, action: str, items: list, severity: str = "", reason: str = "", author: str = "",
+         expires: str = "", justification: str = "") -> int:
+    """Apply one change to several findings. Everything is validated before anything is written."""
+    if action not in ("severity", "accept", "unaccept", "not_affected"):
+        raise OverrideError("unknown action")
+    if not isinstance(items, list) or not 1 <= len(items) <= 200:
+        raise OverrideError("select 1 to 200 findings")
+    by = {(f["component"], f["id"]): f for f in report["findings"]}
+    chosen = []
+    for item in items:
+        f = by.get((str((item or {}).get("component")), str((item or {}).get("advisory"))))
+        if not f:
+            raise OverrideError("a selected finding is not in this check")
+        if f.get("malicious") and action != "unaccept":
+            raise OverrideError("malicious packages cannot be accepted or downgraded; deselect them")
+        chosen.append(f)
+    if action == "not_affected" and justification not in JUSTIFICATIONS:
+        raise OverrideError("choose why it is not affected")
+    if action == "severity" and severity not in SEVERITIES:
+        raise OverrideError("severity must be critical, high, medium or low")
+    author = (author or "").strip()
+    if action == "unaccept":
+        if not 2 <= len(author) <= 80:
+            raise OverrideError("enter your name (2 to 80 characters)")
+        note = {"author": author, "created": _now()}
+    else:
+        note = _check_note(reason, author, expires)
+    with _lock:
+        d = _load()
+        accepted = d.setdefault("accepted", {})
+        unaffected = d.setdefault("not_affected", {})
+        for f in chosen:
+            key = _key(report["repo"], f["component"], f["id"])
+            if action == "severity":
+                d["active"][key] = {**note, "severity": severity, "published": f.get("original_severity") or f["severity"]}
+            elif action == "accept":
+                accepted[key] = dict(note)
+                unaffected.pop(key, None)  # one decision per finding
+            elif action == "not_affected":
+                unaffected[key] = {**note, "justification": justification}
+                accepted.pop(key, None)
+            else:
+                was = (accepted.pop(key, None), unaffected.pop(key, None))
+                if not any(was):
+                    continue
+            d["audit"].append({"action": {"severity": "set", "accept": "accepted", "unaccept": "decision removed",
+                                          "not_affected": "marked not affected"}[action],
+                               "repo": report["repo"], "component": f["component"], "advisory": f["id"],
+                               **({"severity": severity} if action == "severity" else {}),
+                               **({"justification": justification} if action == "not_affected" else {}), **note})
+        _save(d)
+    return len(chosen)
+
+
 def apply(report: dict) -> dict:
     """Apply unexpired overrides to a freshly loaded report, re-scoring and re-counting."""
     from .monitor import _refresh_summary
     from .pipeline import risk_score
     with _lock:
-        active = _load()["active"]
+        data = _load()
+    active, accepted, unaffected = data["active"], data.get("accepted", {}), data.get("not_affected", {})
     today, changed = date.today().isoformat(), False
     for f in report["findings"]:
+        a = accepted.get(_key(report["repo"], f["component"], f["id"]))
+        if a and a["expires"] > today and not f.get("malicious"):
+            f["accepted"] = a  # recorded decision: priority and counts stay as they are
+        n = unaffected.get(_key(report["repo"], f["component"], f["id"]))
+        if n and n["expires"] > today and not f.get("malicious"):
+            f["not_affected"] = n
         o = active.get(_key(report["repo"], f["component"], f["id"]))
         if not o or f.get("malicious"):
             continue
@@ -128,6 +205,20 @@ def apply(report: dict) -> dict:
 
 def apply_to_bom(bom: dict, report: dict) -> dict:
     """Record applied overrides in the CycloneDX document. `report` must already have been through apply()."""
+    stated = {(f["purl"], f["id"]): f["not_affected"] for f in report["findings"] if f.get("not_affected")}
+    for v in bom.get("vulnerabilities", []):
+        n = next((stated[(x["ref"], v["id"])] for x in v.get("affects", []) if (x["ref"], v["id"]) in stated), None)
+        if n:
+            v["analysis"] = {"state": "not_affected", "justification": n["justification"],
+                             "detail": f"{n['reason']} (stated by {n['author']}, valid until {n['expires']})"}
+    accepted = {(f["purl"], f["id"]): f["accepted"] for f in report["findings"] if f.get("accepted")}
+    for v in bom.get("vulnerabilities", []):
+        a = next((accepted[(x["ref"], v["id"])] for x in v.get("affects", []) if (x["ref"], v["id"]) in accepted), None)
+        if a:
+            analysis = v.setdefault("analysis", {"state": "in_triage"})
+            analysis["response"] = sorted({*analysis.get("response", []), "will_not_fix"})
+            note = f"Risk accepted by {a['author']} until {a['expires']}: {a['reason']}"
+            analysis["detail"] = f"{analysis.get('detail', '')} | {note}".strip(" |")
     by = {(f["purl"], f["id"]): f for f in report["findings"] if f.get("override")}
     for v in bom.get("vulnerabilities", []):
         f = next((by[(a["ref"], v["id"])] for a in v.get("affects", []) if (a["ref"], v["id"]) in by), None)

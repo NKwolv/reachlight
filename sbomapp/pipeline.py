@@ -8,7 +8,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 
-from . import ai_agent, aibom
+from . import ai_agent, aibom, secrets
 from .clone import clone_repo, remove_tree
 from .cyclonedx import build_bom
 from .licenses import classify, enrich_licenses
@@ -200,6 +200,8 @@ def run_scan(repo_url: str | None, ref: str | None, token: str | None, options: 
 
         report = _report(meta, comps, findings_by_comp, excluded, ctx, uniq_epss, live_epss, ai_meta, time.time() - t0)
         report["aibom"] = ai_inventory
+        report["secrets"] = secrets.scan(workdir, log) if not image else []
+        report["summary"]["secrets"] = secrets.counts(report["secrets"])
         report["summary"]["aibom"] = aibom.counts(ai_inventory)
         stage("done", 100)
         log(f"Done in {time.time() - t0:.1f}s")

@@ -60,7 +60,28 @@ def cmd_scan(a):
     policy = load_policy(a.policy)
     if a.fail_on:
         policy["fail_on"]["priorities"] = [p.strip().upper() for p in a.fail_on.split(",") if p.strip()]
-    verdict = evaluate(report, policy)
+    if a.fail_on_ai:
+        policy["fail_on"]["ai_risk"] = a.fail_on_ai
+    if a.fail_on_secrets:
+        policy["fail_on"]["secrets"] = True
+    comment = None
+    if a.baseline:  # pull request: judge only what this change introduces
+        from sbomapp import gate
+        with open(a.baseline, encoding="utf-8") as fh:
+            verdict, comment = gate.check(report, json.load(fh), policy)
+    else:
+        verdict = evaluate(report, policy)
+    if a.pr_comment:
+        if comment is None:
+            print("error: --pr-comment needs --baseline", file=sys.stderr)
+            return 2
+        _write(a.pr_comment, comment)
+    if a.vex:
+        from sbomapp import vex
+        _write(a.vex, vex.cyclonedx(report))
+    if a.openvex:
+        from sbomapp import vex
+        _write(a.openvex, vex.openvex(report))
 
     if a.sbom:
         _write(a.sbom, bom)
@@ -86,6 +107,9 @@ def cmd_scan(a):
     if ai.get("model_files") or ai.get("references") or ai.get("datasets") or ai.get("libraries"):
         print(f"  AI-BOM: {ai['model_files']} model file(s) · {ai['references']} model reference(s) · "
               f"{ai['datasets']} dataset(s) · {ai['libraries']} AI libraries · {ai['risks']} risk(s), {ai['high_risks']} high")
+    sec = s.get("secrets") or {}
+    if sec.get("total"):
+        print(f"  Secrets: {sec['total']} possible credential(s) committed, {sec['high']} high confidence")
     print(f"  {s['components']} OSS components · {s['unique_vulns']} vulnerabilities · "
           f"P1 {s['by_priority']['P1']} · P2 {s['by_priority']['P2']} · reachable {s['by_reachability'].get('reachable', 0)} · "
           f"KEV {s['kev']} · malicious {s.get('malicious', 0)}")
@@ -111,6 +135,10 @@ def cmd_recheck(a):
     _write(a.report if not a.out else a.out, report)
     if a.alerts:
         _write(a.alerts, alerts)
+    if a.notify and alerts:
+        from sbomapp import notify
+        for channel, outcome in notify.notify(report.get("repo_name", "project"), alerts).items():
+            print(f"  alert to {channel}: {outcome}")
     for al in alerts:
         print(f"  ! {al['type']:<20} {al['id']:<22} {al['package']}  {al['detail']}")
     print(f"{len(alerts)} alert(s)")
@@ -149,6 +177,12 @@ def main(argv=None):
     p.add_argument("--policy", help="policy JSON file (see policy-template)")
     p.add_argument("--fail-on", help="comma-separated priorities that fail the build, e.g. P1,P2")
     p.add_argument("--no-fail", action="store_true", help="report only; always exit 0")
+    p.add_argument("--fail-on-ai", choices=["low", "medium", "high"], help="fail on AI-BOM risks at this level or above")
+    p.add_argument("--fail-on-secrets", action="store_true", help="fail on committed credentials outside test folders")
+    p.add_argument("--baseline", help="JSON report of the base branch: only new problems count")
+    p.add_argument("--pr-comment", help="write a pull-request comment (Markdown); needs --baseline")
+    o.add_argument("--vex", help="CycloneDX VEX path")
+    o.add_argument("--openvex", help="OpenVEX path")
     s.add_argument("-q", "--quiet", action="store_true")
     s.set_defaults(func=cmd_scan)
 
@@ -157,6 +191,7 @@ def main(argv=None):
     r.add_argument("--out", help="write the updated report here instead of in place")
     r.add_argument("--alerts", help="write alerts JSON here")
     r.add_argument("--fail-on-alert", action="store_true")
+    r.add_argument("--notify", action="store_true", help="send alerts to Slack/Teams/email (see README for settings)")
     r.add_argument("-q", "--quiet", action="store_true")
     r.set_defaults(func=cmd_recheck)
 

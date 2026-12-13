@@ -12,10 +12,13 @@ import traceback
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from . import __version__, ai_agent
 from .clone import CloneError, normalize_repo_url
-from . import changes, monitor, overrides
+from . import changes, fixpr, monitor, notify, overrides, portfolio, vex
+from .policy import DEFAULT_POLICY, evaluate
+from .ask import AskError, ask
 from .exports import to_spdx, to_summary_html
 from .pipeline import run_scan
 from .recheck import sync_bom
@@ -84,6 +87,8 @@ def _recheck(job):
         af = d / "alerts.json"
         old = json.loads(af.read_text("utf-8")) if af.exists() else []
         af.write_text(json.dumps(old + alerts), "utf-8")
+        notify.notify(report.get("repo_name") or job["repo"], alerts, job["id"],
+                      lambda m: job["log"].append({"t": round(time.time() - job["created"], 1), "msg": "[monitor] " + m}))
         job.update(summary=report["summary"], last_checked=report["last_checked"], alert_count=len(old) + len(alerts))
     except Exception as e:  # monitoring must never take the server down
         job["log"].append({"t": round(time.time() - job["created"], 1), "msg": f"[monitor] ERROR: {type(e).__name__}: {e}"})
@@ -121,6 +126,12 @@ def _worker(job, token, options):
             (d / "sbom.cdx.json").write_text(json.dumps(bom, indent=2), "utf-8")
             job.update(status="done", summary=report["summary"], commit=report["commit"], repo=report["repo"],
                        last_checked=None, alert_count=0)
+            prev = changes.previous_job(list(_jobs.values()), job)
+            prev_file = SCANS / prev["id"] / "report.json" if prev else None
+            if prev_file and prev_file.exists() and any(notify.channels().values()):
+                fresh = json.loads(json.dumps(report))
+                changes.compare(fresh, json.loads(prev_file.read_text("utf-8")), prev)
+                notify.notify(report["repo_name"], notify.new_urgent(fresh), job["id"], log)
             if monitor.dtrack_configured():
                 monitor.push_to_dependency_track(bom, report["repo_name"], (report.get("commit") or "")[:12], log)
         except CloneError as e:
@@ -174,7 +185,36 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/info":
             ok, why = ai_agent.available()
             return self._send(200, {"version": __version__, "ai_available": ok, "ai_detail": why, "ai_model": ai_agent.MODEL,
-                                    "monitor_hours": monitor.monitor_interval_hours(), "dtrack": monitor.dtrack_configured()})
+                                    "monitor_hours": monitor.monitor_interval_hours(), "dtrack": monitor.dtrack_configured(),
+                                    "alerts": notify.channels(), "pr_token": bool(os.environ.get("REACHLIGHT_GITHUB_TOKEN"))})
+        vm = re.fullmatch(r"/api/scans/([0-9a-f]{32})/vex", path)
+        if vm:
+            job = _jobs.get(vm.group(1))
+            rf = SCANS / vm.group(1) / "report.json"
+            if not job or not rf.exists():
+                return self._err(404, "no finished check with that id")
+            fmt = parse_qs(urlsplit(self.path).query).get("format", ["cyclonedx"])[0]
+            report = overrides.apply(json.loads(rf.read_text("utf-8")))
+            doc = vex.openvex(report) if fmt == "openvex" else vex.cyclonedx(report)
+            safe = re.sub(r"[^\w.-]", "_", job["repo"].rstrip("/").split("/")[-1])
+            name = f"{safe}-{(job.get('commit') or '')[:8]}.{'openvex' if fmt == 'openvex' else 'vex.cdx'}.json"
+            return self._send(200, json.dumps(doc, indent=2).encode(), "application/json",
+                              {"Content-Disposition": f'attachment; filename="{name}"'})
+        if path == "/api/ci/workflow":
+            wf = Path(__file__).resolve().parent.parent / "docs" / "github-actions-pr.yml"
+            return self._send(200, wf.read_bytes(), "text/plain; charset=utf-8")
+        if path == "/api/portfolio":
+            with _lock:
+                jobs = list(_jobs.values())
+            return self._send(200, portfolio.portfolio(SCANS, jobs))
+        pm = re.fullmatch(r"/api/scans/([0-9a-f]{32})/paths", path)
+        if pm:
+            job = _jobs.get(pm.group(1))
+            bf = SCANS / pm.group(1) / "sbom.cdx.json"
+            if not job or not bf.exists():
+                return self._err(404, "no finished check with that id")
+            purl = parse_qs(urlsplit(self.path).query).get("purl", [""])[0]
+            return self._send(200, portfolio.dependency_paths(json.loads(bf.read_text("utf-8")), purl))
         if path == "/api/scans":
             with _lock:
                 items = sorted(_jobs.values(), key=lambda j: -j["created"])
@@ -235,6 +275,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(409, "already checking")
             threading.Thread(target=_recheck, args=(job,), daemon=True).start()
             return self._send(202, {"id": job["id"], "checking": True})
+        bm = re.fullmatch(r"/api/scans/([0-9a-f]{32})/(bulk|ask|gate|pr)", self.path)
+        if bm:
+            return getattr(self, "_" + bm.group(2))(bm.group(1))
+        if self.path == "/api/alerts/test":
+            if not any(notify.channels().values()):
+                return self._err(400, "no alert channel is configured")
+            return self._send(200, notify.send("Reachlight test alert", "If you can read this, alerts work."))
         om = re.fullmatch(r"/api/scans/([0-9a-f]{32})/override", self.path)
         if om:
             return self._override(om.group(1))
@@ -294,6 +341,84 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass
         self._send(200, {"deleted": job["id"]})
+
+    def _finished(self, jid):
+        """(job, stored report, request body) or None after sending the error."""
+        job, rf = _jobs.get(jid), SCANS / jid / "report.json"
+        if not job or not rf.exists():
+            self._err(404, "no finished check with that id")
+            return None
+        try:
+            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536)) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError("expected a JSON object")
+        except ValueError as e:
+            self._err(400, str(e))
+            return None
+        return job, json.loads(rf.read_text("utf-8")), body
+
+    def _bulk(self, jid):
+        found = self._finished(jid)
+        if not found:
+            return
+        job, report, body = found
+        try:
+            n = overrides.bulk(report, str(body.get("action") or ""), body.get("items"),
+                               *(str(body.get(k) or "") for k in ("severity", "reason", "author", "expires", "justification")))
+        except (ValueError, KeyError, AttributeError) as e:
+            return self._err(400, str(e))
+        job["summary"] = overrides.apply(report)["summary"]
+        _save_meta(job)
+        self._send(200, {"changed": n})
+
+    def _ask(self, jid):
+        found = self._finished(jid)
+        if not found:
+            return
+        _job, report, body = found
+        try:
+            return self._send(200, ask(overrides.apply(report), str(body.get("question") or "")))
+        except AskError as e:
+            return self._err(400, str(e))
+
+    def _gate(self, jid):
+        """Would this check pass these release rules?"""
+        found = self._finished(jid)
+        if not found:
+            return
+        _job, report, body = found
+        asked = body.get("fail_on") or {}
+        fail_on = dict(DEFAULT_POLICY["fail_on"])
+        if isinstance(asked, dict):
+            levels = ("off", "low", "medium", "high", "critical")
+            fail_on["priorities"] = [p for p in ("P1", "P2", "P3", "P4") if p in (asked.get("priorities") or [])]
+            for key in ("malicious", "secrets", "non_oss_licence", "typosquat"):
+                fail_on[key] = bool(asked.get(key))
+            fail_on["kev"] = asked.get("kev") if asked.get("kev") in ("any", "live", "off") else "off"
+            fail_on["ai_risk"] = asked.get("ai_risk") if asked.get("ai_risk") in levels else "off"
+        policy = {"fail_on": fail_on, "ignore": []}
+        self._send(200, {**evaluate(overrides.apply(report), policy), "policy": policy})
+
+    def _pr(self, jid):
+        """Preview an upgrade, or open it as a pull request when the person confirms."""
+        found = self._finished(jid)
+        if not found:
+            return
+        job, report, body = found
+        token = str(body.get("token") or "").strip() or os.environ.get("REACHLIGHT_GITHUB_TOKEN") or None
+        report["ref"] = job.get("ref") or report.get("ref")
+        try:
+            plan = fixpr.plan(report, str(body.get("component") or ""), str(body.get("version") or ""), token)
+            if not body.get("confirm"):
+                return self._send(200, fixpr.public(plan))
+            if plan["base_sha"] != body.get("base_sha"):
+                return self._err(409, "the branch changed since the preview; preview again")
+            url = fixpr.open_pr(plan, token)
+        except (fixpr.FixError, ValueError, KeyError) as e:
+            return self._err(400, str(e))
+        job["log"].append({"t": round(time.time() - job["created"], 1), "msg": f"Opened pull request {url}"})
+        _save_meta(job)
+        self._send(200, {"url": url})
 
     def _override(self, jid):
         job = _jobs.get(jid)
