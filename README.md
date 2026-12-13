@@ -3,6 +3,7 @@
 **Find the vulnerabilities your code can actually reach.**
 
 [![Security](https://github.com/NKwolv/reachlight/actions/workflows/security.yml/badge.svg)](https://github.com/NKwolv/reachlight/actions/workflows/security.yml)
+[![CodeQL](https://github.com/NKwolv/reachlight/actions/workflows/codeql.yml/badge.svg)](https://github.com/NKwolv/reachlight/actions/workflows/codeql.yml)
 [![Self-scan](https://github.com/NKwolv/reachlight/actions/workflows/reachlight-self-scan.yml/badge.svg)](https://github.com/NKwolv/reachlight/actions/workflows/reachlight-self-scan.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![CycloneDX 1.6](https://img.shields.io/badge/SBOM-CycloneDX%201.6-2a86e8)
@@ -16,11 +17,14 @@ double-check the riskiest findings.
 > Read [SECURITY.md](SECURITY.md) before scanning private code or turning on the AI agent. Results are automated and
 > can be incomplete or wrong.
 
+It also builds an [AI-BOM](#ai-bom), looks for committed secrets, exports VEX, gates pull requests and can open
+upgrade pull requests.
+
 ![Summary view: verdict, biggest risks in plain language and the work needed](docs/screenshot-summary.jpg)
 
 **Contents:** [Quick start](#quick-start) · [Web app](#web-app) · [CLI and CI](#cli-and-ci) ·
 [How findings are ranked](#how-findings-are-ranked) · [AI agent](#ai-agent-optional) · [What it scans](#what-it-scans) · [AI-BOM](#ai-bom) ·
-[Monitoring](#monitoring) · [Settings](#settings) · [Limits](#limits) · [Development](#development)
+[Automation](#automation) · [Monitoring](#monitoring) · [Settings](#settings) · [Limits](#limits) · [Development](#development)
 
 ## Quick start
 
@@ -40,15 +44,16 @@ python reachlight.py scan https://github.com/OWASP/NodeGoat
 
 ## Web app
 
-Results are split into three views, chosen in the sidebar (a top bar on phones):
+Results are split into four views, chosen in the sidebar (a top bar on phones):
 
 | View | For | Shows |
 |---|---|---|
 | **Summary** | Product teams | Verdict, three biggest risks in plain language, upgrades needed, new, fixed and still-open findings since the last check, one-page summary, print to PDF |
 | **Fix** | Developers | One upgrade per package with a copyable command, major-upgrade warnings and "done" ticks (kept in your browser) |
-| **Investigate** | Security champions | All findings with multi-select filters, a side panel with reachability evidence, fix and advisory links, severity changes, excluded items, charts |
+| **Investigate** | Security champions | All findings with multi-select filters, a side panel with reachability evidence, fix and advisory links, severity changes, secrets, AI-BOM, excluded items, charts |
+| **Automate** | DevSecOps | Release rules, the pull-request workflow and alert channels ([details](#automation)) |
 
-**Downloads:** a one-page HTML summary to send to others, CycloneDX 1.6, SPDX 2.3 and the JSON report. **New check** returns
+**Downloads:** a one-page HTML summary to send to others, CycloneDX 1.6, SPDX 2.3, VEX (CycloneDX and OpenVEX) and the JSON report. **New check** returns
 to the form. **Your projects** shows each project once, with its latest result, a trend and earlier checks.
 **Copy link** on the Summary view copies a result's address. It only opens where your Reachlight server can be reached, so
 send the summary file to anyone else.
@@ -100,7 +105,9 @@ python reachlight.py policy-template                               # example pol
 
 Scan options: `--include-dev` (dev dependencies), `--strict-oss` (drop unknown licences), `--build-tools` (exact trees;
 runs build configuration), `--token-env NAME` (private repository or registry token, read from that variable),
-`--no-nvd`, `--no-licenses`, `--no-online-identify`. Run `python reachlight.py scan -h` for all of them.
+`--no-nvd`, `--no-licenses`, `--no-online-identify`. Outputs: `--sbom`, `--spdx`, `--sarif`, `--report`, `--vex`,
+`--openvex`. Gates: `--policy`, `--fail-on`, `--fail-on-ai`, `--fail-on-secrets`, `--baseline` with `--pr-comment`.
+Run `python reachlight.py scan -h` for all of them.
 
 Exit codes: `0` passed, `1` policy failed, `2` error. `--no-fail` only reports; `--fail-on P1,P2` overrides the
 priorities. A Markdown summary is added to `$GITHUB_STEP_SUMMARY`.
@@ -110,7 +117,9 @@ and SBOM artifacts).
 ### Policy
 
 `--policy reachlight-policy.json` can fail a build on chosen priorities, KEV entries, malicious packages, reachable
-findings at a severity, a minimum risk score, EPSS on live paths, and optionally non-OSS licences or typosquats.
+findings at a severity, a minimum risk score, EPSS on live paths, AI-BOM risks, committed secrets, and optionally
+non-OSS licences or typosquats. A finding marked **accepted** or **not affected** in the web app is excused when the
+web app tests the rules.
 **Exceptions** name an advisory and/or package with a reason and an expiry date; expired ones stop applying.
 
 ## How findings are ranked
@@ -287,7 +296,7 @@ and for new "Act now" findings.
 
 ## Settings
 
-All are optional environment variables.
+All are optional environment variables, read when the server or command starts.
 
 | Variable | Purpose |
 |---|---|
@@ -297,6 +306,11 @@ All are optional environment variables.
 | `SBOM_DATA_DIR` | Where scans, caches and overrides are stored (default `data/`) |
 | `REACHLIGHT_MONITOR_HOURS` | Automatic re-check interval (default 24, `0` off) |
 | `DTRACK_URL`, `DTRACK_API_KEY` | Upload SBOMs to Dependency-Track |
+| `REACHLIGHT_GITHUB_TOKEN` | Token for upgrade pull requests, instead of typing it each time |
+| `REACHLIGHT_SLACK_WEBHOOK`, `REACHLIGHT_TEAMS_WEBHOOK` | Alert channels |
+| `REACHLIGHT_SMTP_HOST`, `_PORT`, `_USER`, `_PASSWORD` | Mail server for email alerts |
+| `REACHLIGHT_ALERT_FROM`, `REACHLIGHT_ALERT_TO` | Email alert sender and recipients |
+| `REACHLIGHT_URL` | Address of your server, linked from alerts |
 
 ## Limits
 
@@ -323,9 +337,17 @@ data/             local scan data    sbomapp/vulns.py, nvd.py vulnerability data
                                      sbomapp/cyclonedx.py, exports.py
                                      sbomapp/server.py, static/   API and UI
                                      sbomapp/monitor.py, changes.py
+tests/            unit tests         sbomapp/aibom.py, secrets.py, vex.py
+.github/          CI and Dependabot  sbomapp/gate.py, fixpr.py, notify.py
+                                     sbomapp/portfolio.py, ask.py
 ```
 </details>
 
 **Benchmark:** `python benchmark.py <folder> --docker` compares Reachlight with OSV-Scanner and Trivy. In the
 [run of 12 December 2026](docs/benchmark-results.md) (four repositories, NVD off) it matched OSV-Scanner on all 367
 vulnerabilities.
+
+**Tests:** `python -m unittest discover -s tests`
+
+**Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md) explains the pull-request checks. Changes are listed in
+[CHANGELOG.md](CHANGELOG.md).

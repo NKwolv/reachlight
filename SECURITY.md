@@ -22,12 +22,13 @@ Read it before you scan private code or turn on the AI agent.
 | Control | Where |
 |---|---|
 | Binds to `127.0.0.1` only by default | `app.py --host` |
-| `Host` header must be `localhost` / `127.0.0.1` / `::1` (blocks DNS-rebinding attacks from web pages) | `server.py` `_host_ok` |
+| `Host` header must be `localhost`, `reachlight.localhost`, `127.0.0.1`, `::1` or the `--host` value (blocks DNS-rebinding attacks from web pages) | `server.py` `_host_ok` |
 | `POST` requires `Content-Type: application/json` (blocks cross-site form posts) | `server.py` `do_POST` |
 | Request body capped at 64 KiB; repo URL, ref and options validated | `server.py`, `clone.py` |
 | Strict Content-Security-Policy (no inline or third-party scripts), `nosniff`, `no-store` | `server.py` `_send` |
 | All repository and advisory text is HTML-escaped in the UI; only `http(s)` links are rendered | `static/app.js` |
 | Static files are served only from `sbomapp/static/` (path traversal blocked) | `server.py` `_static` |
+| Keys and tokens aren't forwarded when a request is redirected to another server; `https` to `http` redirects are refused | `util.py` `open_url` |
 
 **The app has no login.** Anyone who can reach the port can start scans, read every stored report and delete scans.
 Don't run it with `--host 0.0.0.0` or on a shared host. If a team needs a shared service, put it behind an
@@ -101,6 +102,9 @@ The **Resolve full trees with build tools** option runs tools installed on your 
 - Other processes running as your user can read a running process's environment. Use a dedicated low-privilege token:
   - GitHub fine-grained token, **Repository access: only the target repo**, **Permissions: Contents: Read-only**, expiry of 7 days or less.
   - Revoke it when you're done.
+- **Upgrade pull requests** need a second token that can write: **Contents** and **Pull requests: Read and write**, on
+  that one repository. It is used for the request and not stored. Setting `REACHLIGHT_GITHUB_TOKEN` keeps it available
+  to anyone who can reach the app, so leave it unset unless only you can.
 
 ## 3. Data that leaves your machine
 
@@ -187,6 +191,7 @@ whose credentials you use.
   share a separate VEX document after review.
 - `analysis.state` values are generated automatically: `exploitable` (reachable) and `not_affected /
   code_not_reachable` (not reachable). Have a person confirm them before sending them to customers as VEX statements.
+  The separate **VEX** downloads are stricter: they say `not_affected` only where a person recorded it.
 
 ## 7. Limits of the results
 
@@ -206,8 +211,9 @@ whose credentials you use.
 
 ## 9. Reporting a vulnerability in this tool
 
-Don't open a public issue. Report it privately to the maintainers of this tool. Include the version (shown in the
-header), steps to reproduce, and impact. Never attach real tokens, private source code or confidential SBOMs.
+**Don't open a public issue.** Use **Report a vulnerability** on the repository's
+[Security tab](https://github.com/NKwolv/reachlight/security/advisories/new), which only the maintainers can read.
+Include the version (shown in the header), steps to reproduce, and impact. Never attach real tokens, private source code
+or confidential SBOMs.
 
-> **TODO before you share this tool:** replace this line with your security contact (e.g. a security@ address or a
-> private vulnerability reporting link).
+Only the latest code on `main` is supported.
