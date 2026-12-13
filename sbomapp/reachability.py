@@ -290,9 +290,28 @@ def files_importing(index: SourceIndex, c) -> set[str]:
     return hits
 
 
+# Java/.NET advisories often name things that say nothing about whether the flaw is used.
+TYPED_ECOS = {"Maven", "NuGet"}
+GENERIC_METHODS = {"equals", "hashCode", "toString", "compareTo", "getClass", "valueOf", "get", "set", "add", "put", "of",
+                   "run", "apply", "close", "read", "write", "parse", "build", "create", "clone", "init"}
+PLATFORM_PREFIXES = ("java.", "javax.", "jakarta.", "System.", "Microsoft.Win32.")
+_IMPORT_LINE = re.compile(r"^(import|using|package|namespace)\s")
+
+
+def _too_vague(sym: str) -> bool:
+    """True when a JVM/.NET symbol can't identify use of the vulnerable library code."""
+    name = sym.replace("()", "")
+    parts = [p for p in re.split(r"\.|#|::", name) if p]
+    if name.startswith(PLATFORM_PREFIXES):      # a JDK/BCL class is not the library's own code
+        return True
+    if parts[-1] in GENERIC_METHODS:
+        return True
+    return len(parts) > 1 and all(p[:1].islower() for p in parts)  # a package name, not a class or method
+
+
 def _symbol_regex(sym: str, eco: str):
     parts = [p for p in re.split(r"\.|#|::", sym.replace("()", "")) if p]
-    if not parts:
+    if not parts or (eco in TYPED_ECOS and _too_vague(sym)):
         return None
     last = re.escape(parts[-1])
     if eco == "Go":
@@ -324,6 +343,8 @@ def find_symbol_uses(index: SourceIndex, files, symbols, eco, go_paths=None, lim
                 line_no = text.count("\n", 0, m.start()) + 1
                 line = text.splitlines()[line_no - 1].strip() if text else ""
                 if line.startswith(("//", "#", "*", "/*")):
+                    continue
+                if eco in TYPED_ECOS and _IMPORT_LINE.match(line):  # importing a type is not calling it
                     continue
                 evidence.append({"file": rel, "line": line_no, "code": line[:200], "symbol": s["symbol"],
                                  "source": s["source"]})
@@ -443,7 +464,7 @@ def analyze(index: SourceIndex, components: dict, findings_by_comp: dict):
                     r = {**state, "state": "reachable", "confidence": "high" if structured else "medium",
                          "evidence": use,
                          "reason": f"Vulnerable symbol {use[0]['symbol']} is referenced at {use[0]['file']}:{use[0]['line']}"}
-                elif structured:
+                elif structured and any(_symbol_regex(s["symbol"], eco) for s in structured):
                     r = {**state, "state": "not_reachable", "confidence": "medium",
                          "reason": f"Package is imported but none of the {len(structured)} vulnerable symbol(s) listed by "
                                    f"the advisory are referenced"}
