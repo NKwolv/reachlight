@@ -18,7 +18,7 @@ import re
 from functools import lru_cache
 
 from .parsers import CPP_ECOSYSTEMS, SKIP_DIRS
-from .util import pep503
+from .util import pep503, read_text
 
 ECO_EXT = {
     "npm": (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte", ".astro"),
@@ -143,8 +143,7 @@ class SourceIndex:
     @lru_cache(maxsize=4096)
     def read(self, rel: str) -> str:
         try:
-            with open(os.path.join(self.root, rel), "r", encoding="utf-8", errors="replace") as fh:
-                return fh.read()
+            return read_text(os.path.join(self.root, rel))
         except OSError:
             return ""
 

@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
-from .util import pep503, version_key
+from .util import pep503, read_text, version_key
 
 SKIP_DIRS = {
     ".git", "node_modules", "bower_components", "vendor", ".venv", "venv", "env", ".env", ".tox",
@@ -166,8 +166,7 @@ class ParseContext:
 
 
 def _read(path):
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        return f.read()
+    return read_text(path)
 
 
 def _json(path):

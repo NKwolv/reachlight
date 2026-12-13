@@ -145,3 +145,12 @@ def deb_compare(x: str, y: str) -> int:
 def os_version_key(v: str):
     from functools import cmp_to_key
     return cmp_to_key(deb_compare)(v)
+
+
+def read_text(path) -> str:
+    """Read a text file from a scanned repository, honouring a UTF-16 or UTF-8 byte-order mark.
+    Windows tools (e.g. `pip freeze > requirements.txt` in PowerShell) often write UTF-16."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    encoding = "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    return data.decode(encoding, errors="replace").replace("\r\n", "\n").replace("\r", "\n")
