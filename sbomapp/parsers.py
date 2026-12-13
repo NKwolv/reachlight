@@ -1398,17 +1398,22 @@ def _finalize(ctx: ParseContext):
         eco_comps = [c for c in comps.values() if c.ecosystem == eco]
         if not any(c.dev is None for c in eco_comps):
             continue
-        prod_seen, stack = set(), [c.key for c in eco_comps if c.direct and not c.dev]
-        while stack:
-            k = stack.pop()
-            if k in prod_seen:
-                continue
-            prod_seen.add(k)
-            stack.extend(comps[k].deps)
-        if prod_seen:
-            for c in eco_comps:
-                if c.dev is None:
-                    c.dev = c.key not in prod_seen
+        def reached(roots):
+            seen, stack = set(), list(roots)
+            while stack:
+                k = stack.pop()
+                if k not in seen:
+                    seen.add(k)
+                    stack.extend(comps[k].deps)
+            return seen
+
+        prod = reached(c.key for c in eco_comps if c.direct and not c.dev)
+        dev = reached(c.key for c in eco_comps if c.direct and c.dev)
+        for c in eco_comps:
+            if c.dev is None:
+                # Development-only needs evidence: reached from a dev dependency and from no runtime one.
+                # A package no root reaches (e.g. found inside a bundled JAR) is kept.
+                c.dev = c.key in dev and c.key not in prod
     for c in comps.values():
         if c.dev is None:
             c.dev = False
