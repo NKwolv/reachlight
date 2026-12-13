@@ -290,7 +290,7 @@ def serve(host="127.0.0.1", port=8765):
     except OSError as e:
         raise SystemExit(f"Cannot start on port {port}: {e.strerror or e}. Is Reachlight already running? "
                          "Stop it, or choose another port with --port.")
-    httpd.allowed_hosts = {"localhost", "127.0.0.1", "::1", host.lower()}
+    httpd.allowed_hosts = {"localhost", "127.0.0.1", "::1", "reachlight.localhost", host.lower()}
     print(f"Reachlight {__version__} running at http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}")  # nosec B104 - only formats the printed URL; default bind is 127.0.0.1
     ok, why = ai_agent.available()
     print(f"AI reachability agent: {'available - ' + why if ok else 'disabled - ' + why}")
